@@ -1,0 +1,39 @@
+name: Agency Foundation Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Product Workspace Isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pydantic>=2,<3" "pytest>=8" "pytest-cov>=5"
+
+      - name: Install project without optional agent dependencies
+        run: python -m pip install -e . --no-deps
+
+      - name: Run storage isolation tests
+        run: python -m pytest tests/test_storage.py -v
