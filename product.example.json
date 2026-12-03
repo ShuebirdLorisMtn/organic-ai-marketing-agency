@@ -1,0 +1,49 @@
+{
+"schema_version": "1.0",
+"product_id": "replace-with-unique-product-id",
+"product_name": "Replace With Product Name",
+"store_name": "Replace With Store Name",
+"workspace_status": "active",
+"created_at": null,
+"updated_at": null,
+"product_identity": {
+"description": "",
+"category": "",
+"brand": "",
+"website_url": "",
+"primary_product_url": ""
+},
+"business_information": {
+"currency": "USD",
+"selling_price": null,
+"cost_of_goods": null,
+"packaging_cost": null,
+"shipping_cost": null,
+"other_variable_costs": null,
+"target_profit_margin": null
+},
+"target_audience": {
+"description": "",
+"primary_market": "",
+"customer_needs": [],
+"customer_problems": [],
+"audience_research_status": "not_started"
+},
+"competitor_research": {
+"status": "not_started",
+"competitors": []
+},
+"marketing_preferences": {
+"primary_objective": "",
+"preferred_channels": [],
+"restricted_channels": [],
+"brand_voice": "",
+"content_restrictions": []
+},
+"workspace_permissions": {
+"isolated_from_other_products": true,
+"shared_private_data": false,
+"shared_knowledge_requires_human_approval": true
+},
+"notes": []
+}
