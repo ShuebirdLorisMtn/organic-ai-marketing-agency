@@ -172,8 +172,8 @@ def test_agency_knowledge_cannot_be_added_as_already_approved(storage):
         category="content",
         generalized_lesson="A proposed generalized lesson.",
         status="approved",
-        reviewed_by="",
-        reviewed_at=None,
+        reviewed_by="human-reviewer",
+reviewed_at="2026-01-01T00:00:00Z",
     )
 
     with pytest.raises(ValueError):
