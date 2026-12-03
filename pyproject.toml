@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "organic-ai-marketing-agency"
+version = "0.1.0"
+description = "A free-first, multi-agent organic marketing agency with isolated product workspaces."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+{ name = "ShuebirdLorisMtn" }
+]
+dependencies = [
+"crewai",
+"pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+"pytest>=8.0",
+"pytest-cov>=5.0",
+"ruff>=0.6",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
