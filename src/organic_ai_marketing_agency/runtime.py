@@ -1,3 +1,4 @@
+
 """Trusted startup runtime for the Organic AI Marketing Agency.
 
 This module creates leadership identities, product-specific specialists,
@@ -21,6 +22,7 @@ from .leadership import (
     SpecialistId,
 )
 from .models import ProductProject, validate_product_id
+from .performance_store import PerformanceStore
 from .persistent_leadership import (
     PersistentHumanApprovalGate,
     PersistentTaskCoordinator,
@@ -38,6 +40,7 @@ class ProductRuntime:
     tasks: PersistentTaskCoordinator
     approvals: PersistentHumanApprovalGate
     campaigns: CampaignStore
+    performance: PerformanceStore
 
 
 class AgencyRuntime:
@@ -151,12 +154,19 @@ class AgencyRuntime:
             product_id,
         )
 
+        performance = PerformanceStore(
+            self.storage,
+            product_id,
+            campaigns,
+        )
+
         self.products[product_id] = ProductRuntime(
             product=product,
             agents=agents,
             tasks=tasks,
             approvals=approvals,
             campaigns=campaigns,
+            performance=performance,
         )
 
     def get_product(self, product_id: str) -> ProductRuntime:
@@ -175,3 +185,4 @@ class AgencyRuntime:
         """Return the product IDs explicitly loaded into the agency runtime."""
 
         return tuple(sorted(self.products))
+
