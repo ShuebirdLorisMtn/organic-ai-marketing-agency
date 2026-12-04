@@ -60,7 +60,7 @@ def test_created_product_can_be_loaded_from_storage(intake, storage):
 
     assert loaded.product_id == "product-alpha"
     assert loaded.product_identity.description == "A test product"
-    assert loaded.business_information.selling_price == 29.99
+    assert str(loaded.business_information.selling_price) == "29.99"
 
 
 def test_product_intake_sets_creation_timestamps(intake):
