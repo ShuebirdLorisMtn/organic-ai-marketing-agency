@@ -1,3 +1,4 @@
+
 """Product-specific research records with source and verification tracking."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .models import AgencyBaseModel, validate_product_id
 
@@ -56,11 +57,7 @@ class ResearchFinding(AgencyBaseModel):
     def validate_owner(cls, value: str) -> str:
         return validate_product_id(value)
 
-    @field_validator(
-        "finding_id",
-        "topic",
-        "finding",
-    )
+    @field_validator("finding_id", "topic", "finding")
     @classmethod
     def validate_required_text(cls, value: str) -> str:
         if not value.strip():
@@ -79,8 +76,9 @@ class ResearchFinding(AgencyBaseModel):
             raise ValueError("Source URL must use HTTP or HTTPS.")
         return value
 
+    @model_validator(mode="after")
     def validate_evidence(self) -> ResearchFinding:
-        """Require traceable evidence for findings marked verified."""
+        """Require traceable evidence for verified findings."""
 
         if self.status == "verified":
             if not self.source_name:
@@ -117,18 +115,24 @@ class ProductResearchNotebook(AgencyBaseModel):
     def validate_owner(cls, value: str) -> str:
         return validate_product_id(value)
 
-    @field_validator("findings")
-    @classmethod
-    def validate_finding_ownership(
-        cls,
-        findings: list[ResearchFinding],
-    ) -> list[ResearchFinding]:
-        finding_ids = [item.finding_id for item in findings]
+    @model_validator(mode="after")
+    def validate_findings(self) -> ProductResearchNotebook:
+        """Enforce unique finding IDs and strict product ownership."""
+
+        finding_ids = [item.finding_id for item in self.findings]
 
         if len(finding_ids) != len(set(finding_ids)):
-            raise ValueError("Duplicate research finding IDs are not allowed.")
+            raise ValueError(
+                "Duplicate research finding IDs are not allowed."
+            )
 
-        return findings
+        for finding in self.findings:
+            if finding.product_id != self.product_id:
+                raise ValueError(
+                    "Research cannot belong to another product's notebook."
+                )
+
+        return self
 
     def add_finding(
         self,
@@ -140,8 +144,6 @@ class ProductResearchNotebook(AgencyBaseModel):
             raise ValueError(
                 "Research cannot be added to another product's notebook."
             )
-
-        finding.validate_evidence()
 
         if any(
             item.finding_id == finding.finding_id
