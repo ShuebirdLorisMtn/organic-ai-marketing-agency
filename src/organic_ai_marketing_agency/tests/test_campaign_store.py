@@ -1,13 +1,11 @@
-"""Tests for product-isolated campaign and content persistence."""
 
-from datetime import datetime
+"""Tests for product-isolated campaign and content persistence."""
 
 import pytest
 
 from organic_ai_marketing_agency.campaigns import Campaign, ContentAsset
 from organic_ai_marketing_agency.campaign_store import CampaignStore
 from organic_ai_marketing_agency.models import (
-    BusinessInformation,
     ProductIdentity,
     ProductProject,
     TargetAudience,
@@ -20,13 +18,11 @@ from organic_ai_marketing_agency.storage import (
 
 def make_project(product_id: str) -> ProductProject:
     return ProductProject(
-        identity=ProductIdentity(
-            product_id=product_id,
-            name=f"Product {product_id}",
+        product_id=product_id,
+        product_name=f"Product {product_id}",
+        store_name=f"Store {product_id}",
+        product_identity=ProductIdentity(
             description="A test product",
-        ),
-        business=BusinessInformation(
-            business_name=f"Business {product_id}",
         ),
         target_audience=TargetAudience(
             description="Test audience",
@@ -223,3 +219,4 @@ def test_missing_content_raises_lookup_error(storage):
 
     with pytest.raises(LookupError):
         store.get_content("missing-content")
+
