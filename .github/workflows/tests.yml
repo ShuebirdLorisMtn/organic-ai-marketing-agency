@@ -1,5 +1,5 @@
 
-name: Agency Foundation Tests
+name: Organic AI Marketing Agency Tests
 
 on:
   push:
@@ -15,9 +15,9 @@ permissions:
 
 jobs:
   test:
-    name: Test Product Workspace Isolation
+    name: Run Complete Agency Test Suite
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
@@ -33,10 +33,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "pydantic>=2,<3" "pytest>=8" "pytest-cov>=5"
 
-      - name: Install project without optional agent dependencies
+      - name: Install project
         run: python -m pip install -e . --no-deps
 
-      - name: Run storage isolation tests
-        run: python -m pytest src/organic_ai_marketing_agency/tests/test_storage.py -v
+      - name: Run complete test suite
+        run: python -m pytest src/organic_ai_marketing_agency/tests -v
 
       
