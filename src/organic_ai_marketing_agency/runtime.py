@@ -23,6 +23,7 @@ from .leadership import (
 )
 from .models import ProductProject, validate_product_id
 from .performance_store import PerformanceStore
+from .research_store import ResearchStore
 from .persistent_leadership import (
     PersistentHumanApprovalGate,
     PersistentTaskCoordinator,
@@ -40,6 +41,7 @@ class ProductRuntime:
     tasks: PersistentTaskCoordinator
     approvals: PersistentHumanApprovalGate
     campaigns: CampaignStore
+    research: ResearchStore
     performance: PerformanceStore
 
 
@@ -154,6 +156,11 @@ class AgencyRuntime:
             product_id,
         )
 
+        research = ResearchStore(
+            self.storage,
+            product_id,
+        )
+
         performance = PerformanceStore(
             self.storage,
             product_id,
@@ -166,6 +173,7 @@ class AgencyRuntime:
             tasks=tasks,
             approvals=approvals,
             campaigns=campaigns,
+            research=research,
             performance=performance,
         )
 
@@ -185,4 +193,5 @@ class AgencyRuntime:
         """Return the product IDs explicitly loaded into the agency runtime."""
 
         return tuple(sorted(self.products))
+
 
