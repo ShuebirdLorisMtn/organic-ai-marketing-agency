@@ -1,5 +1,5 @@
 
-name: Agency Foundation and Security Tests
+name: Agency Foundation, Security, and Leadership Tests
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   test:
-    name: Test Storage Isolation and Access Control
+    name: Test Agency Foundation and Operations
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -38,4 +38,5 @@ jobs:
 
       - name: Run all agency tests
         run: python -m pytest src/organic_ai_marketing_agency/tests -v
+
 
