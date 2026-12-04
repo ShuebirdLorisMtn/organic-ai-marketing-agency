@@ -1,7 +1,7 @@
 """Trusted startup runtime for the Organic AI Marketing Agency.
 
 This module creates leadership identities, product-specific specialists,
-and isolated persistent task and approval services.
+and isolated persistent operational services.
 
 Only trusted application startup code may construct this runtime.
 Do not expose registration or runtime construction to agents.
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
+from .campaign_store import CampaignStore
 from .leadership import (
     SPECIALISTS,
     AgentDirectory,
@@ -36,10 +37,11 @@ class ProductRuntime:
     agents: dict[SpecialistId, Principal]
     tasks: PersistentTaskCoordinator
     approvals: PersistentHumanApprovalGate
+    campaigns: CampaignStore
 
 
 class AgencyRuntime:
-    """Build the trusted application services for explicitly selected products.
+    """Build trusted application services for explicitly selected products.
 
     Product IDs must be supplied by trusted application configuration.
     This runtime does not automatically discover or activate workspaces.
@@ -122,9 +124,7 @@ class AgencyRuntime:
         for specialist in SPECIALISTS:
             specialist_id = specialist.specialist_id
 
-            actor_id = (
-                f"agent:{product_id}:{specialist_id}"
-            )
+            actor_id = f"agent:{product_id}:{specialist_id}"
 
             principal = self.directory.register_product_agent(
                 actor_id=actor_id,
@@ -146,11 +146,17 @@ class AgencyRuntime:
             product_id,
         )
 
+        campaigns = CampaignStore(
+            self.storage,
+            product_id,
+        )
+
         self.products[product_id] = ProductRuntime(
             product=product,
             agents=agents,
             tasks=tasks,
             approvals=approvals,
+            campaigns=campaigns,
         )
 
     def get_product(self, product_id: str) -> ProductRuntime:
@@ -166,6 +172,6 @@ class AgencyRuntime:
             ) from exc
 
     def product_ids(self) -> tuple[str, ...]:
-        """Return the product IDs explicitly loaded into this runtime."""
+        """Return the product IDs explicitly loaded into the agency runtime."""
 
         return tuple(sorted(self.products))
