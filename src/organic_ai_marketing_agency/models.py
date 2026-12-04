@@ -5,8 +5,27 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 import re
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+
+PRODUCT_ID_PATTERN = r"[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?"
+
+
+def validate_product_id(value: str) -> str:
+    """Validate a product identifier used for workspace ownership."""
+    if not isinstance(value, str) or not re.fullmatch(
+        PRODUCT_ID_PATTERN, value
+    ):
+        raise ValueError("Invalid product ID.")
+    return value
 
 
 class AgencyBaseModel(BaseModel):
@@ -43,7 +62,9 @@ class TargetAudience(AgencyBaseModel):
     primary_market: str = ""
     customer_needs: list[str] = Field(default_factory=list)
     customer_problems: list[str] = Field(default_factory=list)
-    audience_research_status: str = "not_started"
+    audience_research_status: Literal[
+        "not_started", "in_progress", "completed", "needs_review"
+    ] = "not_started"
 
 
 class Competitor(AgencyBaseModel):
@@ -53,7 +74,9 @@ class Competitor(AgencyBaseModel):
 
 
 class CompetitorResearch(AgencyBaseModel):
-    status: str = "not_started"
+    status: Literal[
+        "not_started", "in_progress", "completed", "needs_review"
+    ] = "not_started"
     competitors: list[Competitor] = Field(default_factory=list)
 
 
@@ -78,7 +101,9 @@ class ProductProject(AgencyBaseModel):
     product_id: str
     product_name: str
     store_name: str
-    workspace_status: str = "active"
+    workspace_status: Literal[
+        "active", "paused", "archived"
+    ] = "active"
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -104,14 +129,8 @@ class ProductProject(AgencyBaseModel):
 
     @field_validator("product_id")
     @classmethod
-    def validate_product_id(cls, value: str) -> str:
-        """Prevent unsafe identifiers and path traversal."""
-        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?", value):
-            raise ValueError(
-                "product_id must contain only lowercase letters, "
-                "numbers, hyphens, or underscores and be 1–64 characters."
-            )
-        return value
+    def validate_id(cls, value: str) -> str:
+        return validate_product_id(value)
 
     @field_validator("product_name", "store_name")
     @classmethod
@@ -143,6 +162,117 @@ class ProductWorkspace(AgencyBaseModel):
         default_factory=lambda: datetime.now(timezone.utc)
     )
 
+    @field_validator("product_id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        return validate_product_id(value)
+
+
+class PerformanceRecord(BaseModel):
+    """
+    Immutable historical performance snapshot owned by one product.
+
+    New results must be stored as new records. Existing records must
+    never be silently overwritten.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+    )
+
+    record_id: str
+    product_id: str
+    campaign_id: str
+    recorded_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    metrics: dict[str, Decimal]
+    source: str
+    evidence_reference: str | None = None
+
+    @field_validator("product_id")
+    @classmethod
+    def validate_owner(cls, value: str) -> str:
+        return validate_product_id(value)
+
+    @field_validator("record_id", "campaign_id", "source")
+    @classmethod
+    def validate_required_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field cannot be empty.")
+        return value.strip()
+
+    @field_validator("metrics")
+    @classmethod
+    def validate_metrics(
+        cls, value: dict[str, Decimal]
+    ) -> dict[str, Decimal]:
+        if not value:
+            raise ValueError("At least one performance metric is required.")
+
+        for name, amount in value.items():
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name):
+                raise ValueError(f"Invalid performance metric name: {name}")
+            if amount < 0:
+                raise ValueError("Performance metrics cannot be negative.")
+
+        return value
+
+
+class AccessAuditEvent(AgencyBaseModel):
+    """
+    Audit record for access to agency or product information.
+
+    Do not put private product payloads or customer records in audit events.
+    """
+
+    event_id: str
+    actor_id: str
+    actor_role: Literal[
+        "product_agent",
+        "agency_manager",
+        "chief_architect",
+        "human_operator",
+        "system",
+    ]
+    action: str
+    resource_type: str
+    product_id: str | None = None
+    access_scope: Literal[
+        "own_product",
+        "aggregate_metrics",
+        "system_metadata",
+        "human_authorized",
+    ]
+    reason: str
+    outcome: Literal["allowed", "denied"]
+    occurred_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+    @field_validator("product_id")
+    @classmethod
+    def validate_optional_product_id(
+        cls, value: str | None
+    ) -> str | None:
+        if value is not None:
+            return validate_product_id(value)
+        return value
+
+    @field_validator(
+        "event_id",
+        "actor_id",
+        "action",
+        "resource_type",
+        "reason",
+    )
+    @classmethod
+    def validate_required_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field cannot be empty.")
+        return value.strip()
+
 
 class AgencyKnowledgeEntry(AgencyBaseModel):
     """A generalized lesson proposed for agency-wide knowledge."""
@@ -152,7 +282,9 @@ class AgencyKnowledgeEntry(AgencyBaseModel):
     category: str
     generalized_lesson: str
 
-    status: str = "pending_review"
+    status: Literal[
+        "pending_review", "approved", "rejected"
+    ] = "pending_review"
     human_review_required: bool = True
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
@@ -172,8 +304,5 @@ class AgencyKnowledgeEntry(AgencyBaseModel):
                     "Approved knowledge requires a human reviewer "
                     "and review timestamp."
                 )
-
-        if self.status not in {"pending_review", "approved", "rejected"}:
-            raise ValueError("Invalid knowledge review status.")
 
         return self
