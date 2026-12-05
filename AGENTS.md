@@ -1,8 +1,7 @@
-AGENTS.md
 
-Organic AI Marketing Agency — Agent Instructions
+# Organic AI Marketing Agency — Agent Instructions
 
-1. Mission
+## 1. Mission
 
 Build and maintain a free-first, organic AI marketing agency that helps research, plan, create, distribute, and evaluate marketing campaigns for independent products.
 
@@ -10,7 +9,7 @@ The long-term operating-cost target is $0 in recurring costs wherever technicall
 
 Prioritize reliability, security, product isolation, transparency, and measurable results over speed or unnecessary complexity.
 
-2. Mandatory Product Isolation
+## 2. Mandatory Product Isolation
 
 Every product must have its own independent workspace.
 
@@ -34,7 +33,7 @@ Never assume that products belonging to the same owner may share private informa
 
 Every operation must identify and validate the intended product workspace before accessing or modifying product data.
 
-3. Shared Agency Knowledge
+## 3. Shared Agency Knowledge
 
 Agency-wide knowledge must remain separate from product workspaces.
 
@@ -50,19 +49,19 @@ Before any knowledge is promoted:
 
 No agent may independently promote product-specific information into shared agency knowledge.
 
-4. Agency Leadership
+## 4. Agency Leadership
 
-Chief Architect
+**Chief Architect**
 
 The Chief Architect coordinates specialist agents, assigns responsibilities, organizes complex work, and protects architectural consistency.
 
-Agency Manager
+**Agency Manager**
 
 The Agency Manager oversees agency operations, maintains the permanent agency performance notebook, and supervises controlled organizational learning.
 
 Neither role may bypass product isolation or human approval requirements.
 
-5. Specialist Functions
+## 5. Specialist Functions
 
 The agency has eight specialist functions:
 
@@ -79,7 +78,7 @@ Each specialist must have clearly defined responsibilities and access permission
 
 Specialists should receive only the information necessary for their assigned work.
 
-6. Human Approval Requirements
+## 6. Human Approval Requirements
 
 Agents may research, analyze, plan, draft, and prepare work within their permissions.
 
@@ -95,7 +94,7 @@ Explicit human approval is required before:
 
 Never represent a proposed action as completed before it has actually been authorized and performed.
 
-7. Financial and Operating Rules
+## 7. Financial and Operating Rules
 
 - Prefer free and locally operated tools.
 - Do not introduce recurring paid services without explicit approval.
@@ -104,7 +103,7 @@ Never represent a proposed action as completed before it has actually been autho
 - Use deterministic Python calculations for financial arithmetic.
 - Never invent revenue, costs, profit, conversion rates, or campaign results.
 
-8. Research and Reporting Integrity
+## 8. Research and Reporting Integrity
 
 Never fabricate:
 
@@ -121,7 +120,7 @@ Clearly distinguish verified facts, estimates, assumptions, and unknown informat
 
 Record the source and date of external research whenever practical.
 
-9. Technical Standards
+## 9. Technical Standards and Orchestration
 
 - Use Python 3.10 or newer, subject to dependency compatibility.
 - Use Pydantic v2 for data validation.
@@ -131,11 +130,17 @@ Record the source and date of external research whenever practical.
 - Write automated tests for security boundaries and workspace isolation.
 - Prefer simple, maintainable, well-documented implementations.
 
-Use CrewAI for agent reasoning and orchestration where appropriate.
+The agency's custom Python application layer must remain the trusted control plane for identity, permissions, product routing, task state, approvals, persistence, and audit logging.
+
+Do not commit to CrewAI or another agent framework as the core agency orchestrator without a documented evaluation against the agency's requirements. Evaluate reliability, durable state, resumability, product isolation, permission enforcement, observability, cost, and long-running workflow support.
+
+If an agent framework is adopted, it must operate behind the controlled Python application layer. Framework agents must not be allowed to grant themselves identities or permissions, choose another product's workspace, bypass approval gates, or directly control external side effects.
+
+Do not use unrestricted, free-form agent-to-agent conversations as the workflow mechanism. Use explicit, typed tasks, bounded inputs and outputs, validated handoffs, and auditable state transitions.
 
 Use deterministic Python code for calculations, validation, permissions, and other operations that must produce predictable results.
 
-10. Development Workflow
+## 10. Development Workflow
 
 Development must proceed in verified phases.
 
@@ -151,11 +156,9 @@ For every phase:
 
 Never claim that a feature works unless it has been implemented and tested.
 
-Do not silently replace, delete, or reorganize project files.
+Do not duplicate modules or delete/reorganize files without approval.
 
-Do not create duplicate implementations of existing modules.
-
-11. Phase 1 Priority
+## 11. Phase 1 Priority
 
 The first development phase establishes the foundation:
 
@@ -168,7 +171,7 @@ The first development phase establishes the foundation:
 
 Do not begin advanced agent orchestration until the foundation is implemented and its tests pass.
 
-12. Security
+## 12. Security
 
 Never commit API keys, passwords, tokens, credentials, private customer data, or local environment files.
 
@@ -176,7 +179,7 @@ Use environment variables for secrets when external credentials are eventually r
 
 Do not weaken isolation or validation to make a test pass.
 
-13. Communication
+## 13. Communication
 
 When working with the repository owner:
 
@@ -187,7 +190,7 @@ When working with the repository owner:
 - Report errors honestly.
 - Never assume the owner has performed an action without confirmation.
 
-Final Rule
+## Final Rule
 
 Protect every product's independence.
 
