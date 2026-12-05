@@ -22,6 +22,8 @@ from .models import (
     ProductProject,
     validate_product_id,
 )
+from .research import ResearchFinding
+from .research_store import ResearchStore
 from .storage import AgencyStorage
 
 
@@ -304,6 +306,48 @@ class AccessController:
             reason=reason,
         )
         return self.storage.get_performance_records(product_id, campaign_id)
+
+    def save_research_finding(
+        self,
+        principal: Principal,
+        product_id: str,
+        finding: ResearchFinding,
+        *,
+        reason: str,
+    ) -> None:
+        """Save research only inside the authorized product's workspace."""
+        self._authorize_product(
+            principal,
+            action="write_research_finding",
+            resource_type="research_finding",
+            product_id=product_id,
+            reason=reason,
+        )
+
+        if finding.product_id != product_id:
+            raise ValueError(
+                "Research finding owner does not match the authorized product."
+            )
+
+        ResearchStore(self.storage, product_id).save_finding(finding)
+
+    def get_research_findings(
+        self,
+        principal: Principal,
+        product_id: str,
+        *,
+        reason: str,
+    ) -> list[ResearchFinding]:
+        """Read research only from the authorized product's workspace."""
+        self._authorize_product(
+            principal,
+            action="read_research_findings",
+            resource_type="research_findings",
+            product_id=product_id,
+            reason=reason,
+        )
+
+        return ResearchStore(self.storage, product_id).list_findings()
 
     def get_aggregate_performance(
         self,
