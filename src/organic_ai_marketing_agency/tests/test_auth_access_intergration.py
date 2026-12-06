@@ -28,7 +28,13 @@ def setup_agency(tmp_path):
         )
 
     sessions = SessionManager()
-    resolver = SessionPrincipalResolver(sessions)
+    resolver = SessionPrincipalResolver(
+        sessions,
+        {
+            "agent-alpha": ("product_agent", "product-alpha"),
+            "human-1": ("human_operator", None),
+        },
+    )
     access = AccessController(storage)
 
     return storage, sessions, resolver, access
@@ -40,10 +46,7 @@ def test_authenticated_agent_can_access_own_product(setup_agency):
     token = sessions.create_session(
         AuthenticatedUser("agent-alpha", "product_agent")
     )
-    principal = resolver.resolve(
-        token,
-        product_id="product-alpha",
-    )
+    principal = resolver.resolve(token)
 
     project = access.load_product(
         principal,
@@ -60,10 +63,7 @@ def test_authenticated_agent_cannot_access_another_product(setup_agency):
     token = sessions.create_session(
         AuthenticatedUser("agent-alpha", "product_agent")
     )
-    principal = resolver.resolve(
-        token,
-        product_id="product-alpha",
-    )
+    principal = resolver.resolve(token)
 
     with pytest.raises(AccessDeniedError):
         access.load_product(
@@ -86,7 +86,7 @@ def test_revoked_session_cannot_create_principal(setup_agency):
     sessions.revoke_session(token)
 
     with pytest.raises(AuthenticationError):
-        resolver.resolve(token, product_id="product-alpha")
+        resolver.resolve(token)
 
 
 def test_authenticated_human_operator_can_access_products(setup_agency):
