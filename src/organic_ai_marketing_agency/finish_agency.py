@@ -1,82 +1,8 @@
 #!/usr/bin/env python3
-"""Applies bug fixes, completes missing workflows, adds Postgres/deploy support, and expands tests."""
+"""Part 2: Creates orchestrator, FastAPI API, mobile dashboard UI, tests & deploy config."""
 from pathlib import Path
 
 UPDATES = {}
-
-UPDATES["requirements.txt"] = r'''fastapi>=0.115.0
-uvicorn>=0.32.0
-sqlalchemy>=2.0.35
-psycopg[binary]>=3.2.0
-pydantic>=2.9.0
-httpx>=0.27.2
-pytest>=8.3.0
-'''
-
-UPDATES["app/db.py"] = r'''from datetime import datetime, timezone
-from pathlib import Path
-from typing import Generator
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-
-_engine = None
-_SessionLocal = None
-
-
-class Base(DeclarativeBase):
-    pass
-
-
-def now_utc() -> datetime:
-    """Naive UTC timestamp for consistent SQLite/PostgreSQL comparisons."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def normalize_database_url(database_url: str) -> str:
-    url = database_url.strip()
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg://" + url[len("postgres://"):]
-    if url.startswith("postgresql://") and "+psycopg" not in url:
-        return "postgresql+psycopg://" + url[len("postgresql://"):]
-    return url
-
-
-def init_engine(database_url: str):
-    global _engine, _SessionLocal
-    normalized = normalize_database_url(database_url)
-    if normalized.startswith("sqlite:///"):
-        db_path = normalized.replace("sqlite:///", "", 1)
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        connect_args = {"check_same_thread": False}
-        _engine = create_engine(normalized, connect_args=connect_args, future=True)
-    else:
-        _engine = create_engine(normalized, pool_pre_ping=True, future=True)
-
-    _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
-    return _engine
-
-
-def get_engine():
-    if _engine is None:
-        raise RuntimeError("Database engine is not initialized.")
-    return _engine
-
-
-def get_session_factory():
-    if _SessionLocal is None:
-        raise RuntimeError("Session factory is not initialized.")
-    return _SessionLocal
-
-
-def get_db() -> Generator[Session, None, None]:
-    factory = get_session_factory()
-    db = factory()
-    try:
-        yield db
-    finally:
-        db.close()
-'''
 
 UPDATES["app/orchestrator.py"] = r'''import json
 from typing import Any, Dict, Optional
@@ -236,14 +162,12 @@ def run_full_campaign_pipeline(
 
     base_extra = {"objective": campaign.objective, "product": product_dict}
 
-    # 1. Strategist
     t1 = create_and_run_task(db, business, "chief_strategist", "develop_strategy", campaign.id, base_extra, user)
     strat_out = json.loads(t1.output_json or "{}")
     campaign.strategy_notes = strat_out.get("strategy_summary", "")
     campaign.kpi_targets = str(strat_out.get("kpi_targets", ""))
     business.strategy_summary = campaign.strategy_notes or business.strategy_summary
 
-    # 2. Researcher
     t2 = create_and_run_task(db, business, "market_researcher", "conduct_research", campaign.id, base_extra, user)
     research_out = json.loads(t2.output_json or "{}")
     db.add(MemoryEntry(
@@ -254,7 +178,6 @@ def run_full_campaign_pipeline(
         source_agent="market_researcher",
     ))
 
-    # 3. Content Creator
     t3 = create_and_run_task(
         db, business, "content_creator", "create_content", campaign.id,
         {**base_extra, "research": research_out}, user
@@ -285,7 +208,6 @@ def run_full_campaign_pipeline(
             status="pending",
         ))
 
-    # 4. Distribution Specialist
     t4 = create_and_run_task(
         db, business, "distribution_specialist", "plan_distribution", campaign.id,
         {**base_extra, "content_items": [{"title": c.title, "platform": c.platform} for c in created_items]}, user
@@ -303,7 +225,6 @@ def run_full_campaign_pipeline(
             status="proposed",
         ))
 
-    # 5. Community Manager
     t5 = create_and_run_task(db, business, "community_manager", "plan_engagement", campaign.id, base_extra, user)
     comm_out = json.loads(t5.output_json or "{}")
     db.add(ApprovalRequest(
@@ -316,7 +237,6 @@ def run_full_campaign_pipeline(
         status="pending",
     ))
 
-    # 6. Financial Analyst (deterministic Python)
     t7 = create_and_run_task(db, business, "financial_analyst", "analyze_financials", campaign.id, base_extra, user)
     fin_out = json.loads(t7.output_json or "{}")
     db.add(FinancialReport(
@@ -327,7 +247,6 @@ def run_full_campaign_pipeline(
         summary=fin_out.get("summary", ""),
     ))
 
-    # 7. Analytics Specialist
     t6 = create_and_run_task(db, business, "analytics_specialist", "evaluate_analytics", campaign.id, base_extra, user)
     ana_out = json.loads(t6.output_json or "{}")
 
@@ -661,46 +580,4 @@ def create_app(database_url: Optional[str] = None, enable_scheduler: bool = True
         stop_event = asyncio.Event()
         bg_task = None
         if enable_scheduler:
-            bg_task = asyncio.create_task(scheduler_loop(stop_event))
-        try:
-            yield
-        finally:
-            stop_event.set()
-            if bg_task:
-                bg_task.cancel()
-
-    app = FastAPI(title="Organic AI Marketing Agency", version="1.0.0", lifespan=lifespan)
-
-    @app.get("/", response_class=HTMLResponse)
-    def serve_dashboard():
-        html_path = Path(__file__).parent / "static" / "index.html"
-        return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
-
-    @app.get("/api/health")
-    def health():
-        return {"status": "ok", "providers": get_provider_status()}
-
-    @app.get("/api/auth/status")
-    def auth_status(db: Session = Depends(get_db)):
-        return {"needs_bootstrap": db.query(User).count() == 0}
-
-    @app.post("/api/auth/bootstrap", status_code=201)
-    def bootstrap_owner(body: BootstrapIn, response: Response, db: Session = Depends(get_db)):
-        if db.query(User).count() > 0:
-            raise HTTPException(status_code=400, detail="Owner account already initialized.")
-        owner = User(
-            username=body.username.strip(),
-            email=body.email.strip().lower(),
-            password_hash=hash_password(body.password),
-            role="owner",
-        )
-        db.add(owner)
-        db.commit()
-        db.refresh(owner)
-        token = create_session(db, owner)
-        response.set_cookie("agency_session", token, httponly=True, samesite="lax", secure=settings.cookie_secure)
-        write_audit_log(db, "owner_bootstrapped", f"Initial owner '{owner.username}' created", user=owner)
-        return {"id": owner.id, "username": owner.username, "role": owner.role}
-
-    @app.post("/api/auth/login")
-    d
+            bg_task = asyncio.create_task(scheduler_loop(stop_event
