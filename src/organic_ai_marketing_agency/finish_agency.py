@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Part 2: Creates orchestrator, FastAPI API, mobile dashboard UI, tests & deploy config."""
+"""Part 2A: Writes orchestrator, pytest suite, Dockerfile & render.yaml."""
 from pathlib import Path
 
 UPDATES = {}
@@ -358,226 +358,147 @@ def resubmit_content_for_approval(
     return req
 '''
 
-UPDATES["app/main.py"] = r'''import asyncio
-import json
-from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Optional
-from fastapi import Depends, FastAPI, HTTPException, Response
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-
-from app.agents import AGENTS
-from app.config import get_settings
-from app.db import Base, get_db, get_session_factory, init_engine, now_utc
+UPDATES["tests/test_agency.py"] = r'''from fastapi.testclient import TestClient
 from app.finance import FinancialInputs, calculate_unit_and_campaign_economics
-from app.integrations import list_integrations
-from app.llm import get_provider_status
-from app.models import (
-    AgentTask,
-    AnalyticsRecord,
-    ApprovalRequest,
-    AuditLog,
-    Business,
-    CalendarEvent,
-    Campaign,
-    ContentItem,
-    FinancialReport,
-    MemoryEntry,
-    Notification,
-    Product,
-    ScheduledJob,
-    User,
-    UserBusinessAccess,
-    UserSession,
-)
-from app.orchestrator import (
-    create_and_run_task,
-    decide_approval,
-    resubmit_content_for_approval,
-    retry_failed_task,
-    run_full_campaign_pipeline,
-)
-from app.scheduler import ensure_default_schedules, run_due_schedules, scheduler_loop
-from app.security import (
-    ROLE_LEVELS,
-    create_session,
-    get_accessible_business_ids,
-    get_current_user,
-    hash_password,
-    require_business_access,
-    require_role,
-    verify_password,
-    write_audit_log,
-)
+from app.main import create_app
 
 
-STARTER_BUSINESSES = [
-    {
-        "name": "Shuebird's Channel Amazing",
-        "industry": "Digital Media & YouTube Creator",
-        "description": "Engaging creator channel focused on original storytelling, experiments, and community entertainment.",
-        "target_audience": "Curious YouTube & short-form viewers seeking upbeat, authentic video content.",
-        "brand_voice": "Energetic, creative, warm, authentic",
-        "competitors": "Independent storytelling & commentary YouTubers",
-        "channels": "YouTube,TikTok,Instagram",
-    },
-    {
-        "name": "Cheers",
-        "industry": "Hospitality & Social Brand",
-        "description": "Welcoming community-centered brand built around memorable gatherings and hospitality.",
-        "target_audience": "Local regulars, social planners, and gift/experience seekers.",
-        "brand_voice": "Friendly, celebratory, inviting, upbeat",
-        "competitors": "Local specialty hospitality & lifestyle brands",
-        "channels": "Instagram,Facebook,Email",
-    },
-    {
-        "name": "Vellum",
-        "industry": "Craft Goods / Design & Stationery",
-        "description": "Thoughtfully crafted tactile goods and design-forward products built for daily use.",
-        "target_audience": "Design-conscious professionals, writers, and mindful gift buyers.",
-        "brand_voice": "Refined, minimalist, artisan, thoughtful",
-        "competitors": "Boutique stationery & craft design studios",
-        "channels": "Instagram,Pinterest,LinkedIn",
-    },
-    {
-        "name": "Lori's Mountain",
-        "industry": "Outdoor, Nature & Artisanal Goods",
-        "description": "Nature-inspired mountain lifestyle brand highlighting craftsmanship and outdoor living.",
-        "target_audience": "Outdoor enthusiasts, hikers, cabin/homestead lovers, and eco-conscious buyers.",
-        "brand_voice": "Grounded, inspiring, rugged, sincere",
-        "competitors": "Regional outdoor apparel & artisanal mountain brands",
-        "channels": "YouTube,Instagram,Pinterest",
-    },
-]
+def test_deterministic_financial_math():
+    metrics = calculate_unit_and_campaign_economics(
+        FinancialInputs(
+            selling_price=50.0,
+            unit_cost=20.0,
+            variable_marketing_cost=5.0,
+            fixed_campaign_cost=250.0,
+            expected_units=20,
+            actual_units_sold=15,
+        )
+    )
+    assert metrics["gross_profit_per_unit"] == 30.0
+    assert metrics["gross_margin_pct"] == 60.0
+    assert metrics["contribution_margin_per_unit"] == 25.0
+    assert metrics["break_even_units"] == 10
+    assert metrics["break_even_revenue"] == 500.0
+    assert metrics["actual_net_profit"] == 125.0
+    assert metrics["viability_status"] == "viable_organic_economics"
 
 
-def seed_initial_businesses(db: Session) -> None:
-    if db.query(Business).count() > 0:
-        return
-    for spec in STARTER_BUSINESSES:
-        b = Business(**spec)
-        db.add(b)
-        db.flush()
-        ensure_default_schedules(db, b.id)
-    db.commit()
+def test_auth_isolation_revisions_and_persistence(tmp_path):
+    db_file = tmp_path / "test_agency.db"
+    db_url = f"sqlite:///{db_file}"
+
+    app = create_app(database_url=db_url, enable_scheduler=False)
+    with TestClient(app) as client:
+        assert client.get("/api/businesses").status_code == 401
+
+        r = client.post("/api/auth/bootstrap", json={"username": "owner1", "email": "owner@example.com", "password": "StrongPassword123"})
+        assert r.status_code == 201
+
+        businesses = client.get("/api/businesses").json()
+        names = [b["name"] for b in businesses]
+        assert "Shuebird's Channel Amazing" in names
+        assert "Cheers" in names
+        assert "Vellum" in names
+        assert "Lori's Mountain" in names
+        biz1_id = businesses[0]["id"]
+        biz2_id = businesses[1]["id"]
+
+        upd = client.put(f"/api/businesses/{biz1_id}", json={"name": businesses[0]["name"], "industry": "Creator Media", "channels": "YouTube,TikTok"})
+        assert upd.status_code == 200
+        ws_after_upd = client.get(f"/api/businesses/{biz1_id}").json()
+        assert "storytelling" in ws_after_upd["business"]["description"].lower()
+
+        r = client.post(
+            "/api/users",
+            json={
+                "username": "mgr_biz1",
+                "email": "mgr@example.com",
+                "password": "ManagerPassword123",
+                "role": "manager",
+                "business_ids": [biz1_id],
+            },
+        )
+        assert r.status_code == 201
+
+        camp = client.post(
+            f"/api/businesses/{biz1_id}/campaigns",
+            json={"title": "Q1 Organic Sprint", "objective": "Grow organic subscribers", "run_pipeline": True},
+        )
+        assert camp.status_code == 201
+        assert len(camp.json()["tasks_executed"]) == 7
+
+        approvals = client.get("/api/approvals?status_filter=pending").json()
+        assert len(approvals) >= 2
+        first_app = approvals[0]
+        rev = client.post(f"/api/approvals/{first_app['id']}/decide", json={"decision": "revision_requested", "reviewer_note": "Tighten hook"})
+        assert rev.status_code == 200
+
+        content_id = first_app["payload"]["content_item_id"]
+        resub = client.put(f"/api/content/{content_id}", json={
+            "platform": "YouTube",
+            "title": "Tighter Hook Title",
+            "body": "Updated crisp hook and CTA",
+            "hashtags": "#Organic",
+            "resubmit_for_approval": True,
+        })
+        assert resub.status_code == 200
+        new_app_id = resub.json()["approval_id"]
+        assert client.post(f"/api/approvals/{new_app_id}/decide", json={"decision": "approved", "reviewer_note": "Approved"}).json()["status"] == "approved"
+
+        perm_fail = client.post(
+            "/api/agents/run",
+            json={"business_id": biz1_id, "agent_id": "content_creator", "action": "publish_external"},
+        )
+        assert perm_fail.status_code == 403
+
+        client.post("/api/auth/logout")
+        client.post("/api/auth/login", json={"username": "mgr_biz1", "password": "ManagerPassword123"})
+        assert client.get(f"/api/businesses/{biz1_id}").status_code == 200
+        assert client.get(f"/api/businesses/{biz2_id}").status_code == 403
+
+    app_restarted = create_app(database_url=db_url, enable_scheduler=False)
+    with TestClient(app_restarted) as client2:
+        client2.post("/api/auth/login", json={"username": "owner1", "password": "StrongPassword123"})
+        ws = client2.get(f"/api/businesses/{biz1_id}").json()
+        assert len(ws["campaigns"]) == 1
+        assert len(ws["memories"]) >= 3
+        assert len(ws["research_reports"]) >= 1
+'''
+
+UPDATES["Dockerfile"] = r'''FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app ./app
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+'''
+
+UPDATES["render.yaml"] = r'''services:
+  - type: web
+    name: organic-ai-marketing-agency
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: GEMINI_API_KEY
+        sync: false
+'''
 
 
-class BootstrapIn(BaseModel):
-    username: str = Field(min_length=3, max_length=60)
-    email: str = Field(min_length=5, max_length=160)
-    password: str = Field(min_length=8, max_length=128)
+def main():
+    for rel_path, content in UPDATES.items():
+        target = Path(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content.lstrip("\n"), encoding="utf-8")
+        print(f"Created {rel_path}")
+    print("\nPart 2A complete!")
 
 
-class LoginIn(BaseModel):
-    username: str
-    password: str
-
-
-class UserCreateIn(BaseModel):
-    username: str = Field(min_length=3, max_length=60)
-    email: str = Field(min_length=5, max_length=160)
-    password: str = Field(min_length=8, max_length=128)
-    role: str = "manager"
-    business_ids: list[int] = []
-
-
-class BusinessIn(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    industry: str = "General"
-    description: Optional[str] = None
-    target_audience: str = ""
-    brand_voice: str = "Authentic, helpful, organic"
-    competitors: str = ""
-    strategy_summary: Optional[str] = None
-    channels: str = "YouTube,Instagram,TikTok"
-
-
-class ProductIn(BaseModel):
-    name: str = Field(min_length=1, max_length=140)
-    description: str = ""
-    unit_cost: float = Field(ge=0)
-    selling_price: float = Field(ge=0)
-    variable_marketing_cost: float = Field(default=0.0, ge=0)
-
-
-class CampaignCreateIn(BaseModel):
-    title: str = Field(min_length=2, max_length=180)
-    objective: str = Field(min_length=5)
-    product_id: Optional[int] = None
-    run_pipeline: bool = True
-
-
-class ContentUpdateIn(BaseModel):
-    platform: str = Field(min_length=2, max_length=50)
-    title: str = Field(min_length=2, max_length=200)
-    body: str = Field(min_length=2)
-    hashtags: str = ""
-    resubmit_for_approval: bool = True
-
-
-class AgentRunIn(BaseModel):
-    business_id: int
-    agent_id: str
-    action: str
-    objective: str = ""
-
-
-class ApprovalDecisionIn(BaseModel):
-    decision: str
-    reviewer_note: str = ""
-
-
-class AnalyticsIn(BaseModel):
-    campaign_id: Optional[int] = None
-    platform: str
-    impressions: int = Field(ge=0)
-    engagements: int = Field(ge=0)
-    clicks: int = Field(default=0, ge=0)
-    conversions: int = Field(default=0, ge=0)
-    revenue_attributed: float = Field(default=0.0, ge=0)
-    notes: str = ""
-
-
-class FinanceCalcIn(BaseModel):
-    product_id: Optional[int] = None
-    campaign_id: Optional[int] = None
-    selling_price: float = Field(ge=0)
-    unit_cost: float = Field(ge=0)
-    variable_marketing_cost: float = Field(default=0.0, ge=0)
-    fixed_campaign_cost: float = Field(default=0.0, ge=0)
-    expected_units: int = Field(default=0, ge=0)
-    actual_units_sold: int = Field(default=0, ge=0)
-    save_report: bool = True
-
-
-class MemoryIn(BaseModel):
-    category: str = Field(min_length=2, max_length=64)
-    title: str = Field(min_length=2, max_length=180)
-    content: str = Field(min_length=2)
-
-
-class ScheduleToggleIn(BaseModel):
-    is_enabled: bool
-    interval_hours: Optional[int] = Field(default=None, ge=1, le=720)
-
-
-def create_app(database_url: Optional[str] = None, enable_scheduler: bool = True) -> FastAPI:
-    settings = get_settings()
-    db_url = database_url or settings.database_url
-
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        engine = init_engine(db_url)
-        Base.metadata.create_all(bind=engine)
-        db = get_session_factory()()
-        try:
-            seed_initial_businesses(db)
-        finally:
-            db.close()
-
-        stop_event = asyncio.Event()
-        bg_task = None
-        if enable_scheduler:
-            bg_task = asyncio.create_task(scheduler_loop(stop_event
+if __name__ == "__main__":
+    main()
