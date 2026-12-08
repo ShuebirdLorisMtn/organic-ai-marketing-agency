@@ -1115,16 +1115,89 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
             continue
 '''
 
+FILES["requirements.txt"] = r'''fastapi>=0.115.0
+uvicorn>=0.32.0
+sqlalchemy>=2.0.35
+psycopg[binary]>=3.2.0
+pydantic>=2.9.0
+httpx>=0.27.2
+pytest>=8.3.0
+'''
+
+FILES["app/db.py"] = r'''from datetime import datetime, timezone
+from pathlib import Path
+from typing import Generator
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+_engine = None
+_SessionLocal = None
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def normalize_database_url(database_url: str) -> str:
+    url = database_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://") and "+psycopg" not in url:
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+def init_engine(database_url: str):
+    global _engine, _SessionLocal
+    normalized = normalize_database_url(database_url)
+    if normalized.startswith("sqlite:///"):
+        db_path = normalized.replace("sqlite:///", "", 1)
+        if db_path != ":memory:":
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        _engine = create_engine(normalized, connect_args={"check_same_thread": False}, future=True)
+    else:
+        _engine = create_engine(normalized, pool_pre_ping=True, future=True)
+    _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
+    return _engine
+
+
+def get_engine():
+    if _engine is None:
+        raise RuntimeError("Database engine is not initialized.")
+    return _engine
+
+
+def get_session_factory():
+    if _SessionLocal is None:
+        raise RuntimeError("Session factory is not initialized.")
+    return _SessionLocal
+
+
+def get_db() -> Generator[Session, None, None]:
+    factory = get_session_factory()
+    db = factory()
+    try:
+        yield db
+    finally:
+        db.close()
+'''
+
 FILES["README.md"] = r'''# Organic AI Marketing Agency
+Organic-first multi-business AI marketing agency.
+'''
 
-$0-budget, multi-business, organic-first AI marketing agency with 7 specialized agents, deterministic financial math, human-in-the-loop approvals, strict tenant isolation, and persistent memory.
 
-## Quick Start
-```bash
-python3 setup_agency.py
-python3 finish_agency.py
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pytest -v
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+def main():
+    for rel_path, content in FILES.items():
+        target = Path(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content.lstrip("\n"), encoding="utf-8")
+        print(f"Created {rel_path}")
+
+
+if __name__ == "__main__":
+    main()
