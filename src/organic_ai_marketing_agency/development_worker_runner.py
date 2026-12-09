@@ -1,4 +1,3 @@
-
 """Controlled test runner for the development worker.
 
 Only predefined test and lint commands may execute.
@@ -32,6 +31,16 @@ class TestRunResult:
     @property
     def passed(self) -> bool:
         return self.exit_code == 0 and not self.timed_out
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationReport:
+    """Aggregated result of running allowlisted verification commands."""
+
+    passed: bool
+    results: tuple[TestRunResult, ...]
+    summary: str
+    failure_details: str
 
 
 def run_allowed_tests(
@@ -112,3 +121,43 @@ def run_test_suite(
         )
 
     return results
+
+
+def verify_workspace(
+    repository_root: str | Path,
+    commands: tuple[tuple[str, ...], ...] | None = None,
+    *,
+    fail_fast: bool = True,
+) -> VerificationReport:
+    """Run allowlisted checks inside a workspace and build a diagnostic report."""
+
+    selected = commands or (ALLOWED_TEST_COMMANDS[0],)
+    results: list[TestRunResult] = []
+    failure_chunks: list[str] = []
+
+    for cmd in selected:
+        res = run_allowed_tests(repository_root, cmd)
+        results.append(res)
+        if not res.passed:
+            cmd_str = " ".join(res.command)
+            failure_chunks.append(
+                f"COMMAND: {cmd_str}\n"
+                f"EXIT_CODE: {res.exit_code} (timed_out={res.timed_out})\n"
+                f"STDOUT:\n{res.stdout}\n"
+                f"STDERR:\n{res.stderr}"
+            )
+            if fail_fast:
+                break
+
+    all_passed = all(r.passed for r in results)
+    summary_lines = [
+        f"- `{' '.join(r.command)}` -> {'PASSED' if r.passed else f'FAILED (exit {r.exit_code})'}"
+        for r in results
+    ]
+
+    return VerificationReport(
+        passed=all_passed,
+        results=tuple(results),
+        summary="\n".join(summary_lines),
+        failure_details="\n\n".join(failure_chunks),
+    )

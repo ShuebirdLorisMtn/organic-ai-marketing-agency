@@ -1,8 +1,8 @@
-
 """Publish an approved development proposal as a GitHub feature branch and PR.
 
 This module never commits to main, merges, or deploys.
-It only publishes explicitly supplied, validated file changes.
+It supports create, edit, delete, and rename file operations for explicitly
+supplied, validated changes.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 
 from .development_worker import (
     DevelopmentTask,
@@ -20,6 +21,7 @@ from .development_worker import (
 )
 from .development_worker_ai import (
     GeneratedChangeSet,
+    GeneratedFileChange,
     MAX_SOURCE_FILE_BYTES,
 )
 
@@ -122,7 +124,7 @@ class GitHubDevelopmentPublisher:
     def _validate_change_set(
         task: DevelopmentTask,
         change_set: GeneratedChangeSet,
-    ) -> list:
+    ) -> list[GeneratedFileChange]:
         """Validate all proposed changes before contacting GitHub."""
 
         if change_set.task_id != task.task_id:
@@ -137,11 +139,19 @@ class GitHubDevelopmentPublisher:
 
         authorized = set(task.target_files)
         seen: set[str] = set()
-        validated_changes = []
+        validated_changes: list[GeneratedFileChange] = []
 
         for change in change_set.changes:
+            op = getattr(change, "operation", "edit")
+            new_path = getattr(change, "new_path", None)
+
             try:
                 path = validate_repository_path(change.path)
+                norm_new = (
+                    validate_repository_path(new_path)
+                    if new_path is not None
+                    else None
+                )
             except ValueError as exc:
                 raise GitHubDevelopmentPublisherError(
                     "The proposal contains an invalid repository path."
@@ -156,33 +166,70 @@ class GitHubDevelopmentPublisher:
                 raise GitHubDevelopmentPublisherError(
                     "The proposal contains duplicate file paths."
                 )
-
-            if not isinstance(change.content, str):
-                raise GitHubDevelopmentPublisherError(
-                    "A proposed file does not contain text."
-                )
-
-            if len(change.content.encode("utf-8")) > MAX_SOURCE_FILE_BYTES:
-                raise GitHubDevelopmentPublisherError(
-                    "A proposed file exceeds the size limit."
-                )
-
             seen.add(path)
+
+            if op == "rename":
+                if norm_new is None or norm_new not in authorized:
+                    raise GitHubDevelopmentPublisherError(
+                        "Rename destination is missing or unauthorized."
+                    )
+                if norm_new in seen:
+                    raise GitHubDevelopmentPublisherError(
+                        "The proposal contains duplicate destination paths."
+                    )
+                seen.add(norm_new)
+
+            if op in {"create", "edit"}:
+                if not isinstance(change.content, str):
+                    raise GitHubDevelopmentPublisherError(
+                        "A proposed file does not contain text."
+                    )
+                if len(change.content.encode("utf-8")) > MAX_SOURCE_FILE_BYTES:
+                    raise GitHubDevelopmentPublisherError(
+                        "A proposed file exceeds the size limit."
+                    )
+            elif op == "rename" and change.content is not None:
+                if not isinstance(change.content, str):
+                    raise GitHubDevelopmentPublisherError(
+                        "A renamed file content must be text."
+                    )
+                if len(change.content.encode("utf-8")) > MAX_SOURCE_FILE_BYTES:
+                    raise GitHubDevelopmentPublisherError(
+                        "A proposed file exceeds the size limit."
+                    )
+
             validated_changes.append(change)
 
         return validated_changes
+
+    def _get_existing_blob_sha(self, path: str, base_sha: str) -> str:
+        """Fetch an existing file blob SHA on base_sha for pure renames."""
+        encoded_path = quote(path, safe="/")
+        content_obj = self._request(
+            "GET",
+            f"/contents/{encoded_path}?ref={base_sha}",
+        )
+        sha = content_obj.get("sha")
+        if not isinstance(sha, str) or not sha:
+            raise GitHubDevelopmentPublisherError(
+                f"Could not resolve existing blob SHA for rename source: {path}"
+            )
+        return sha
 
     def publish(
         self,
         task: DevelopmentTask,
         change_set: GeneratedChangeSet,
+        *,
+        branch_name: str | None = None,
+        test_summary: str | None = None,
     ) -> dict:
         """Create a feature branch and open a pull request for review."""
 
         changes = self._validate_change_set(task, change_set)
 
         branch = validate_branch_name(
-            f"feature/ai-development-{task.task_id.lower()}"
+            branch_name or f"feature/ai-development-{task.task_id.lower()}"
         )
 
         base_ref = self._request(
@@ -197,26 +244,74 @@ class GitHubDevelopmentPublisher:
         )
         base_tree = base_commit["tree"]["sha"]
 
-        tree_entries = []
+        tree_entries: list[dict] = []
+        op_lines: list[str] = []
 
         for change in changes:
-            blob = self._request(
-                "POST",
-                "/git/blobs",
-                {
-                    "content": change.content,
-                    "encoding": "utf-8",
-                },
-            )
+            op = getattr(change, "operation", "edit")
 
-            tree_entries.append(
-                {
-                    "path": change.path,
-                    "mode": "100644",
-                    "type": "blob",
-                    "sha": blob["sha"],
-                }
-            )
+            if op in {"create", "edit"}:
+                blob = self._request(
+                    "POST",
+                    "/git/blobs",
+                    {
+                        "content": change.content,
+                        "encoding": "utf-8",
+                    },
+                )
+                tree_entries.append(
+                    {
+                        "path": change.path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": blob["sha"],
+                    }
+                )
+                op_lines.append(f"- `{op}` `{change.path}`")
+
+            elif op == "delete":
+                tree_entries.append(
+                    {
+                        "path": change.path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": None,
+                    }
+                )
+                op_lines.append(f"- `delete` `{change.path}`")
+
+            elif op == "rename":
+                assert change.new_path is not None
+                if change.content is not None:
+                    blob = self._request(
+                        "POST",
+                        "/git/blobs",
+                        {
+                            "content": change.content,
+                            "encoding": "utf-8",
+                        },
+                    )
+                    target_sha = blob["sha"]
+                else:
+                    target_sha = self._get_existing_blob_sha(change.path, base_sha)
+
+                tree_entries.append(
+                    {
+                        "path": change.path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": None,
+                    }
+                )
+                tree_entries.append(
+                    {
+                        "path": change.new_path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": target_sha,
+                    }
+                )
+                op_lines.append(f"- `rename` `{change.path}` -> `{change.new_path}`")
 
         new_tree = self._request(
             "POST",
@@ -248,6 +343,13 @@ class GitHubDevelopmentPublisher:
             },
         )
 
+        ops_block = "\n".join(op_lines)
+        verification_section = (
+            f"\n### Automated Verification\n{test_summary}\n"
+            if test_summary
+            else ""
+        )
+
         pull_request = self._request(
             "POST",
             "/pulls",
@@ -258,6 +360,8 @@ class GitHubDevelopmentPublisher:
                 "body": (
                     "## AI-generated development proposal\n\n"
                     f"{change_set.summary}\n\n"
+                    f"### File Operations\n{ops_block}\n"
+                    f"{verification_section}\n"
                     "**Human review required.** "
                     "This pull request has not been approved, merged, "
                     "or deployed by the development worker.\n"
