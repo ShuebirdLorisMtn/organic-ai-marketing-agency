@@ -41,6 +41,7 @@ ApprovalAction = Literal[
     "purchase_service",
     "change_account_settings",
     "irreversible_external_change",
+    "publish_development_pr",
     "promote_shared_knowledge",
 ]
 ApprovalStatus = Literal["pending", "approved", "rejected", "consumed"]

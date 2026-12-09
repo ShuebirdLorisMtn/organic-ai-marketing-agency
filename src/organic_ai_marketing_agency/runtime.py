@@ -1,33 +1,24 @@
 
-"""Trusted startup runtime for the Organic AI Marketing Agency.
-
-This module creates leadership identities, product-specific specialists,
-and isolated persistent operational services.
-
-Only trusted application startup code may construct this runtime.
-Do not expose registration or runtime construction to agents.
-"""
+"""Trusted startup runtime for the Organic AI Marketing Agency."""
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
 from .campaign_store import CampaignStore
-from .leadership import (
-    SPECIALISTS,
-    AgentDirectory,
-    Principal,
-    SpecialistId,
-)
+from .development_worker_controller import AgencyDevelopmentWorker
+from .github_development_publisher import GitHubDevelopmentPublisher
+from .leadership import SPECIALISTS, AgentDirectory, Principal, SpecialistId
 from .models import ProductProject, validate_product_id
 from .performance_store import PerformanceStore
-from .research_store import ResearchStore
 from .persistent_leadership import (
     PersistentHumanApprovalGate,
     PersistentTaskCoordinator,
 )
+from .research_store import ResearchStore
 from .security import AccessController
 from .storage import AgencyStorage
 
@@ -46,14 +37,11 @@ class ProductRuntime:
 
 
 class AgencyRuntime:
-    """Build trusted application services for explicitly selected products.
+    """Build trusted agency and product services at application startup.
 
-    Product IDs must be supplied by trusted application configuration.
-    This runtime does not automatically discover or activate workspaces.
-
-    Principal objects created here are application identities, not proof of
-    authentication. A trusted authentication layer must verify real users
-    and sessions before granting access to application operations.
+    Principal objects are application identities, not proof of authentication.
+    A trusted authentication layer must verify real users and sessions before
+    granting access to development-worker operations.
     """
 
     def __init__(
@@ -83,31 +71,61 @@ class AgencyRuntime:
         self.access = AccessController(self.storage)
         self.directory = AgentDirectory()
 
-        self.chief_architect = (
-            self.directory.register_leadership_actor(
-                actor_id="agency:chief-architect",
-                role="chief_architect",
-            )
+        self.chief_architect = self.directory.register_leadership_actor(
+            actor_id="agency:chief-architect",
+            role="chief_architect",
         )
 
-        self.agency_manager = (
-            self.directory.register_leadership_actor(
-                actor_id="agency:manager",
-                role="agency_manager",
-            )
+        self.agency_manager = self.directory.register_leadership_actor(
+            actor_id="agency:manager",
+            role="agency_manager",
         )
 
-        self.human_operator = (
-            self.directory.register_leadership_actor(
-                actor_id="agency:human-operator",
-                role="human_operator",
-            )
+        self.human_operator = self.directory.register_leadership_actor(
+            actor_id="agency:human-operator",
+            role="human_operator",
         )
+
+        self.development_worker = self._build_development_worker()
 
         self.products: dict[str, ProductRuntime] = {}
 
         for product_id in normalized_ids:
             self._register_product(product_id)
+
+    def _build_development_worker(self) -> AgencyDevelopmentWorker | None:
+        """Enable controlled development only when explicitly configured."""
+
+        repository_root = os.getenv("AGENCY_REPOSITORY_ROOT", "").strip()
+
+        if not repository_root:
+            return None
+
+        repository = os.getenv("AGENCY_GITHUB_REPOSITORY", "").strip()
+        token = (
+            os.getenv("AGENCY_GITHUB_TOKEN")
+            or os.getenv("GITHUB_TOKEN")
+        )
+
+        publisher = None
+
+        if repository and token:
+            publisher = GitHubDevelopmentPublisher(
+                repository=repository,
+                token=token,
+            )
+
+        workspace_parent = (
+            self.storage.agency_dir / "development_workspaces"
+        )
+
+        return AgencyDevelopmentWorker(
+            storage=self.storage,
+            directory=self.directory,
+            repository_root=repository_root,
+            workspace_parent=workspace_parent,
+            publisher=publisher,
+        )
 
     def _register_product(self, product_id: str) -> None:
         """Load one verified product and create its isolated services."""
@@ -128,7 +146,6 @@ class AgencyRuntime:
 
         for specialist in SPECIALISTS:
             specialist_id = specialist.specialist_id
-
             actor_id = f"agent:{product_id}:{specialist_id}"
 
             principal = self.directory.register_product_agent(
@@ -151,16 +168,8 @@ class AgencyRuntime:
             product_id,
         )
 
-        campaigns = CampaignStore(
-            self.storage,
-            product_id,
-        )
-
-        research = ResearchStore(
-            self.storage,
-            product_id,
-        )
-
+        campaigns = CampaignStore(self.storage, product_id)
+        research = ResearchStore(self.storage, product_id)
         performance = PerformanceStore(
             self.storage,
             product_id,
@@ -190,8 +199,6 @@ class AgencyRuntime:
             ) from exc
 
     def product_ids(self) -> tuple[str, ...]:
-        """Return the product IDs explicitly loaded into the agency runtime."""
+        """Return the product IDs explicitly loaded at startup."""
 
         return tuple(sorted(self.products))
-
-
