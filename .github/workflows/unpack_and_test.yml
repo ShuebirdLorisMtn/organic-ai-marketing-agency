@@ -31,7 +31,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run agency test suite
-        run: pytest tests/test_agency.py -v
+        run: PYTHONPATH=.:src pytest tests/test_agency.py -v
 
       - name: Commit unpacked application files
         run: |
