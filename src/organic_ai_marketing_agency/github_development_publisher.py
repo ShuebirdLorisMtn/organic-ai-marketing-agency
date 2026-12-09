@@ -1,4 +1,3 @@
-
 """Publish an approved development proposal as a GitHub feature branch and PR.
 
 This module never commits to main, merges, or deploys.
@@ -47,11 +46,11 @@ class GitHubDevelopmentPublisher:
         ):
             raise ValueError("Repository must use owner/name format.")
 
-       self.repository = repository
+        self.repository = repository
         self.token = (
-    token
-    or os.environ.get("AGENCY_GITHUB_TOKEN")
-    or os.environ.get("GITHUB_TOKEN")
+            token
+            or os.environ.get("AGENCY_GITHUB_TOKEN")
+            or os.environ.get("GITHUB_TOKEN")
         )
 
         if not self.token:
@@ -159,7 +158,6 @@ class GitHubDevelopmentPublisher:
             f"feature/ai-development-{task.task_id.lower()}"
         )
 
-        # Read main; all new Git objects are based on this commit.
         base_ref = self._request(
             "GET",
             f"/git/ref/heads/{BASE_BRANCH}",
@@ -184,12 +182,14 @@ class GitHubDevelopmentPublisher:
                 },
             )
 
-            tree_entries.append({
-                "path": change.path,
-                "mode": "100644",
-                "type": "blob",
-                "sha": blob["sha"],
-            })
+            tree_entries.append(
+                {
+                    "path": change.path,
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": blob["sha"],
+                }
+            )
 
         new_tree = self._request(
             "POST",
@@ -212,7 +212,6 @@ class GitHubDevelopmentPublisher:
             },
         )
 
-        # Create a new feature branch only. Never update main.
         self._request(
             "POST",
             "/git/refs",
