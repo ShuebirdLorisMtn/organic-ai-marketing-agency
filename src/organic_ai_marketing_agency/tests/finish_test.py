@@ -77,9 +77,14 @@ def test_full_end_to_end_agency_workflow_and_isolation(tmp_path):
         assert len(camp.json()["tasks_executed"]) == 7
 
         # 6. Revision -> edit -> resubmit -> approve all -> campaign becomes active
-        pending = client.get("/api/approvals?status_filter=pending").json()
-        assert len(pending) >= 2
-        first_app = pending[0]
+        pending = client.get("/api/approvals?status_filter=
+pending = client.get("/api/approvals?status_filter=pending").json()
+assert len(pending) >= 2
+first_app = next(
+    item for item in pending
+    if item.get("payload", {}).get("content_item_id") is not None
+)
+
         assert client.post(f"/api/approvals/{first_app['id']}/decide", json={"decision": "revision_requested", "reviewer_note": "Tighten hook"}).status_code == 200
 
         resub = client.put(f"/api/content/{first_app['payload']['content_item_id']}", json={
