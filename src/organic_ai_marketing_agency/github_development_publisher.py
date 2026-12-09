@@ -47,8 +47,12 @@ class GitHubDevelopmentPublisher:
         ):
             raise ValueError("Repository must use owner/name format.")
 
-        self.repository = repository
-        self.token = token or os.environ.get("GITHUB_TOKEN")
+       self.repository = repository
+        self.token = (
+    token
+    or os.environ.get("AGENCY_GITHUB_TOKEN")
+    or os.environ.get("GITHUB_TOKEN")
+        )
 
         if not self.token:
             raise GitHubDevelopmentPublisherError(
