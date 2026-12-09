@@ -184,9 +184,19 @@ Development Standards
 
 Project Status
 
-This repository is the clean foundation for the agency.
+The current repository is a Python package, not a web application. It already
+provides isolated product workspaces and storage, access controls and audit
+records, source-tracked research findings, persistent campaign and content
+records, product-scoped task and approval queues, and append-only performance
+history. Campaign content can be listed by product and queried in a calendar
+range; only approved, scheduled, or published items with a relevant event time
+appear, and published items use their recorded publication time.
 
-Features described in the roadmap are design objectives, not claims that those features are already implemented.
+External trend discovery, AI-provider integrations, media generation,
+platform publishing and analytics connectors, and a user interface are not
+implemented. Stored status and schedule fields do not by themselves publish
+content or verify results from an external service. Roadmap items remain
+objectives until implemented and tested.
 
 Development proceeds in verified phases. Each phase must be tested before the next begins.
 

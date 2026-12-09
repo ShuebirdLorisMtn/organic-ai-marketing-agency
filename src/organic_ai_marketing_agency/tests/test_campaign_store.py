@@ -1,10 +1,12 @@
 
 """Tests for product-isolated campaign and content persistence."""
 
+from datetime import datetime, timezone
+
 import pytest
 
-from organic_ai_marketing_agency.campaigns import Campaign, ContentAsset
 from organic_ai_marketing_agency.campaign_store import CampaignStore
+from organic_ai_marketing_agency.campaigns import Campaign, ContentAsset
 from organic_ai_marketing_agency.models import (
     ProductIdentity,
     ProductProject,
@@ -51,15 +53,18 @@ def make_content(
     product_id="product-alpha",
     campaign_id="campaign-001",
     content_id="content-001",
+    **overrides,
 ):
-    return ContentAsset(
-        content_id=content_id,
-        campaign_id=campaign_id,
-        product_id=product_id,
-        content_type="short_video",
-        channel="instagram",
-        title="Holiday Introduction",
-    )
+    data = {
+        "content_id": content_id,
+        "campaign_id": campaign_id,
+        "product_id": product_id,
+        "content_type": "short_video",
+        "channel": "instagram",
+        "title": "Holiday Introduction",
+    }
+    data.update(overrides)
+    return ContentAsset(**data)
 
 
 def test_campaign_store_requires_existing_workspace(tmp_path):
@@ -187,6 +192,60 @@ def test_content_list_can_filter_by_campaign(storage):
 
     assert len(results) == 1
     assert results[0].content_id == "content-002"
+
+
+def test_calendar_lists_only_planned_or_published_items_in_time_order(storage):
+    store = CampaignStore(storage, "product-alpha")
+    store.save_campaign(make_campaign())
+
+    store.save_content(
+        make_content(
+            content_id="scheduled",
+            status="scheduled",
+            approval_id="approval-001",
+            scheduled_at=datetime(2026, 12, 12, 10, 0),
+        )
+    )
+    store.save_content(
+        make_content(
+            content_id="approved",
+            status="approved",
+            approval_id="approval-002",
+            scheduled_at=datetime(2026, 12, 11, 10, 0),
+        )
+    )
+    store.save_content(
+        make_content(
+            content_id="published",
+            status="published",
+            approval_id="approval-003",
+            scheduled_at=datetime(2026, 12, 15, 10, 0),
+            published_at=datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc),
+            external_reference="https://example.com/post/123",
+        )
+    )
+    store.save_content(make_content(content_id="draft"))
+
+    entries = store.list_calendar(
+        start_at=datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc),
+        end_at=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+    )
+
+    assert [entry.content_id for entry in entries] == [
+        "published",
+        "approved",
+        "scheduled",
+    ]
+
+
+def test_calendar_rejects_reversed_date_range(storage):
+    store = CampaignStore(storage, "product-alpha")
+
+    with pytest.raises(ValueError, match="must not precede"):
+        store.list_calendar(
+            start_at=datetime(2026, 12, 12),
+            end_at=datetime(2026, 12, 10),
+        )
 
 
 def test_content_lists_are_product_isolated(storage):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import ValidationError
+from datetime import datetime, timezone
 
 from .campaigns import Campaign, ContentAsset
 from .storage import AgencyStorage, StorageError
@@ -157,3 +157,76 @@ class CampaignStore:
             ]
 
         return content_items
+
+    @staticmethod
+    def _calendar_time(content: ContentAsset) -> datetime:
+        event_time = (
+            content.published_at
+            if content.status == "published"
+            else content.scheduled_at
+        )
+        if event_time is None:
+            raise ValueError("Calendar content must have an event time.")
+        if event_time.tzinfo is None:
+            return event_time.replace(tzinfo=timezone.utc)
+        return event_time.astimezone(timezone.utc)
+
+    def list_calendar(
+        self,
+        *,
+        start_at: datetime | None = None,
+        end_at: datetime | None = None,
+    ) -> list[ContentAsset]:
+        """List scheduled or published content in a product-scoped time range.
+
+        Range endpoints are inclusive. Naive datetimes are interpreted as UTC.
+        Drafts and rejected content are excluded; published items are ordered
+        and filtered by their actual publication time.
+        """
+        normalized_start = (
+            self._normalize_calendar_bound(start_at)
+            if start_at is not None
+            else None
+        )
+        normalized_end = (
+            self._normalize_calendar_bound(end_at)
+            if end_at is not None
+            else None
+        )
+        if (
+            normalized_start is not None
+            and normalized_end is not None
+            and normalized_end < normalized_start
+        ):
+            raise ValueError("Calendar end time must not precede its start time.")
+
+        entries: list[tuple[datetime, ContentAsset]] = []
+        for content in self.list_content():
+            if content.status not in {"approved", "scheduled", "published"}:
+                continue
+            if content.status == "published":
+                if content.published_at is None:
+                    continue
+            elif content.scheduled_at is None:
+                continue
+
+            event_time = self._calendar_time(content)
+            if normalized_start is not None and event_time < normalized_start:
+                continue
+            if normalized_end is not None and event_time > normalized_end:
+                continue
+            entries.append((event_time, content))
+
+        return [
+            content
+            for _, content in sorted(
+                entries,
+                key=lambda entry: (entry[0], entry[1].content_id),
+            )
+        ]
+
+    @staticmethod
+    def _normalize_calendar_bound(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
