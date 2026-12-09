@@ -14,7 +14,7 @@ def make_repository(tmp_path: Path) -> Path:
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "example.py").write_text("VALUE = 1\n", encoding="utf-8")
-    return package.parents[2]
+    return package.parents[1]
 
 
 def test_workspace_copies_only_source_package(tmp_path):
