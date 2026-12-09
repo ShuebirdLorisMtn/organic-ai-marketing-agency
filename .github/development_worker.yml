@@ -1,0 +1,222 @@
+name: Autonomous Development Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Natural-language development task"
+        required: true
+        type: string
+      target_files:
+        description: "Optional comma-separated file paths (leave blank to auto-identify)"
+        required: false
+        default: ""
+        type: string
+      risk_level:
+        description: "Task risk level"
+        required: false
+        default: "moderate"
+        type: choice
+        options: ["low", "moderate", "high"]
+      max_repair_attempts:
+        description: "Max automated test-repair attempts (0-5)"
+        required: false
+        default: "2"
+        type: choice
+        options: ["0", "1", "2", "3", "4", "5"]
+      gemini_model:
+        description: "Optional Gemini model override"
+        required: false
+        default: "gemini-3.8-flash"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  develop:
+    name: Inspect, Implement, Test & Open PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pydantic>=2,<3" "pytest>=8" "pytest-cov>=5" "ruff>=0.6"
+          python -m pip install -e . --no-deps
+
+      - name: Run AgencyDevelopmentWorker
+        env:
+          AGENCY_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN || github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_ALLOW_CODE_TO_GOOGLE: "true"
+          INPUT_TASK: ${{ inputs.task }}
+          INPUT_TARGET_FILES: ${{ inputs.target_files }}
+          INPUT_RISK_LEVEL: ${{ inputs.risk_level }}
+          INPUT_MAX_REPAIR: ${{ inputs.max_repair_attempts }}
+        run: |
+          python - <<'EOF'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          from organic_ai_marketing_agency.development_proposal import (
+              DevelopmentProposalPreparer,
+          )
+          from organic_ai_marketing_agency.development_worker import (
+              ALLOWED_TEST_COMMANDS,
+          )
+          from organic_ai_marketing_agency.development_worker_controller import (
+              AgencyDevelopmentWorker,
+          )
+          from organic_ai_marketing_agency.development_worker_service import (
+              DevelopmentWorkerService,
+          )
+          from organic_ai_marketing_agency.gemini_development_model import (
+              GeminiDevelopmentModel,
+          )
+          from organic_ai_marketing_agency.github_development_publisher import (
+              GitHubDevelopmentPublisher,
+          )
+          from organic_ai_marketing_agency.leadership import AgentDirectory
+          from organic_ai_marketing_agency.storage import AgencyStorage
+
+          state_dir = Path(os.environ["RUNNER_TEMP"]) / "agency-state"
+          ws_parent = Path(os.environ["RUNNER_TEMP"]) / "dev-workspaces"
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+
+          def append_summary(text: str) -> None:
+              with summary_path.open("a", encoding="utf-8") as fh:
+                  fh.write(text + "\n")
+
+          if not os.environ.get("GEMINI_API_KEY", "").strip():
+              append_summary("## Error\n`GEMINI_API_KEY` secret is not configured in repository Actions secrets.")
+              sys.exit(1)
+
+          directory = AgentDirectory()
+          actor_id = f"github:{os.environ.get('GITHUB_ACTOR', 'human-operator')}"
+          human = directory.register_leadership_actor(
+              actor_id=actor_id,
+              role="human_operator",
+          )
+
+          storage = AgencyStorage(state_dir)
+          model = GeminiDevelopmentModel()
+          service = DevelopmentWorkerService(model=model)
+          preparer = DevelopmentProposalPreparer(
+              service=service,
+              verification_commands=(ALLOWED_TEST_COMMANDS[0],),
+          )
+          publisher = GitHubDevelopmentPublisher(
+              repository=os.environ["GITHUB_REPOSITORY"],
+              token=os.environ["AGENCY_GITHUB_TOKEN"],
+          )
+
+          worker = AgencyDevelopmentWorker(
+              storage=storage,
+              directory=directory,
+              repository_root=os.environ["GITHUB_WORKSPACE"],
+              workspace_parent=ws_parent,
+              preparer=preparer,
+              publisher=publisher,
+          )
+
+          raw_targets = [
+              item.strip()
+              for item in os.environ.get("INPUT_TARGET_FILES", "").split(",")
+              if item.strip()
+          ]
+
+          try:
+              proposal = worker.submit_instruction(
+                  human,
+                  os.environ["INPUT_TASK"],
+                  target_files=raw_targets or None,
+                  risk_level=os.environ.get("INPUT_RISK_LEVEL", "moderate"),
+                  run_tests=True,
+                  max_repair_attempts=int(os.environ.get("INPUT_MAX_REPAIR", "2")),
+              )
+          except Exception as exc:
+              tasks = worker.list_tasks(human)
+              append_summary(f"## Development Task Failed\n\n**Error:** `{exc}`\n")
+              if tasks:
+                  history = worker.get_task_history(human, tasks[0]["task_id"])
+                  (state_dir / "task_history.json").write_text(
+                      json.dumps(history, indent=2), encoding="utf-8"
+                  )
+                  events_md = "\n".join(
+                      f"- `{ev['phase']}` ({ev['status']}): {ev['message']}"
+                      for ev in history["events"]
+                  )
+                  append_summary(f"### Task Progress\n{events_md}\n")
+              raise
+
+          history = worker.get_task_history(human, proposal["task_id"])
+          (state_dir / "task_history.json").write_text(
+              json.dumps(history, indent=2), encoding="utf-8"
+          )
+          (state_dir / "proposal.diff").write_text(
+              proposal["diff"], encoding="utf-8"
+          )
+
+          files_md = "\n".join(f"- `{p}`" for p in proposal["target_files"])
+          events_md = "\n".join(
+              f"- `{ev['phase']}` ({ev['status']}): {ev['message']}"
+              for ev in history["events"]
+          )
+
+          append_summary(
+              f"## Autonomous Development Task `{proposal['task_id']}`\n\n"
+              f"**Summary:** {proposal['summary']}\n\n"
+              f"**Tests Passed:** `{proposal['tests_passed']}` "
+              f"(repair attempts: `{proposal['repair_attempts']}`)\n\n"
+              f"### Target Files\n{files_md}\n\n"
+              f"### Validation\n{proposal['validation_summary'] or '_Not executed_'}\n\n"
+              f"### Progress Timeline\n{events_md}\n"
+          )
+
+          if not proposal["tests_passed"] or proposal["status"] != "pending":
+              append_summary(
+                  "\n> **Blocked:** Validation failed; no Pull Request was opened."
+              )
+              sys.exit(1)
+
+          worker.review(
+              human,
+              proposal["proposal_id"],
+              expected_diff_sha256=proposal["diff_sha256"],
+              approved=True,
+          )
+          published = worker.publish(human, proposal["proposal_id"])
+
+          history = worker.get_task_history(human, proposal["task_id"])
+          (state_dir / "task_history.json").write_text(
+              json.dumps(history, indent=2), encoding="utf-8"
+          )
+
+          append_summary(
+              f"### Pull Request Opened (Human Merge Approval Required)\n"
+              f"- **PR:** #{published['pull_request_number']} — {published['pull_request_url']}\n"
+              f"- **Branch:** `{published['branch']}` -> `{published['base_branch']}`\n"
+          )
+          EOF
+
+      - name: Upload task history and diff artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: development-worker-history
+          path: ${{ runner.temp }}/agency-state
+          if-no-files-found: ignore
