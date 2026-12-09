@@ -1,3 +1,4 @@
+
 """Publish an approved development proposal as a GitHub feature branch and PR.
 
 This module never commits to main, merges, or deploys.
@@ -25,6 +26,7 @@ from .development_worker_ai import (
 
 API_ROOT = "https://api.github.com"
 BASE_BRANCH = "main"
+MAX_RESPONSE_BYTES = 5_000_000
 
 
 class GitHubDevelopmentPublisherError(RuntimeError):
@@ -91,12 +93,15 @@ class GitHubDevelopmentPublisher:
                 request,
                 timeout=self.timeout_seconds,
             ) as response:
-                raw = response.read(5_000_001)
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
 
-                if len(raw) > 5_000_000:
+                if len(raw) > MAX_RESPONSE_BYTES:
                     raise GitHubDevelopmentPublisherError(
                         "GitHub returned an oversized response."
                     )
+
+                if not raw:
+                    return {}
 
                 return json.loads(raw.decode("utf-8"))
 
@@ -113,38 +118,48 @@ class GitHubDevelopmentPublisher:
                 "GitHub returned an invalid response."
             ) from exc
 
-    def publish(
-        self,
+    @staticmethod
+    def _validate_change_set(
         task: DevelopmentTask,
         change_set: GeneratedChangeSet,
-    ) -> dict:
-        """Create a feature branch and open a pull request for review."""
+    ) -> list:
+        """Validate all proposed changes before contacting GitHub."""
 
         if change_set.task_id != task.task_id:
             raise GitHubDevelopmentPublisherError(
                 "Proposal task ID does not match the authorized task."
             )
 
-        authorized = set(task.target_files)
-
         if not change_set.changes:
             raise GitHubDevelopmentPublisherError(
                 "The proposal contains no changes."
             )
 
-        paths = set()
+        authorized = set(task.target_files)
+        seen: set[str] = set()
+        validated_changes = []
 
         for change in change_set.changes:
-            path = validate_repository_path(change.path)
+            try:
+                path = validate_repository_path(change.path)
+            except ValueError as exc:
+                raise GitHubDevelopmentPublisherError(
+                    "The proposal contains an invalid repository path."
+                ) from exc
 
             if path not in authorized:
                 raise GitHubDevelopmentPublisherError(
                     "The proposal contains an unauthorized file."
                 )
 
-            if path in paths:
+            if path in seen:
                 raise GitHubDevelopmentPublisherError(
                     "The proposal contains duplicate file paths."
+                )
+
+            if not isinstance(change.content, str):
+                raise GitHubDevelopmentPublisherError(
+                    "A proposed file does not contain text."
                 )
 
             if len(change.content.encode("utf-8")) > MAX_SOURCE_FILE_BYTES:
@@ -152,7 +167,19 @@ class GitHubDevelopmentPublisher:
                     "A proposed file exceeds the size limit."
                 )
 
-            paths.add(path)
+            seen.add(path)
+            validated_changes.append(change)
+
+        return validated_changes
+
+    def publish(
+        self,
+        task: DevelopmentTask,
+        change_set: GeneratedChangeSet,
+    ) -> dict:
+        """Create a feature branch and open a pull request for review."""
+
+        changes = self._validate_change_set(task, change_set)
 
         branch = validate_branch_name(
             f"feature/ai-development-{task.task_id.lower()}"
@@ -172,7 +199,7 @@ class GitHubDevelopmentPublisher:
 
         tree_entries = []
 
-        for change in change_set.changes:
+        for change in changes:
             blob = self._request(
                 "POST",
                 "/git/blobs",
@@ -244,4 +271,5 @@ class GitHubDevelopmentPublisher:
             "pull_request_url": pull_request["html_url"],
             "base_branch": BASE_BRANCH,
             "merged": False,
+            "deployed": False,
         }
