@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: organic-ai-marketing-agency
+    name: organic-ai-marketing-agency-3
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
