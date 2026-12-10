@@ -25,6 +25,8 @@ function notify(msg, isError = false) {
 }
 
 async function boot() {
+  // Show the sign-in screen immediately; never leave the page blank while APIs respond.
+  render();
   try {
     const status = await api("/api/auth/status");
     state.needsBootstrap = status.needs_bootstrap;
