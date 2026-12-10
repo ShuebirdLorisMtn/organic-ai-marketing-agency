@@ -257,3 +257,41 @@ function renderApprovals() {
     </div>
   `;
 }
+
+
+function renderMediaStudio() {
+  const assets = state.mediaAssets || [];
+  return `
+    <div class="space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h2 class="font-semibold text-lg">AI Media Studio</h2>
+        <p class="text-xs text-slate-400 mt-1">Generate original image creatives and short video clips for the selected business. Generated assets are saved to this business workspace for review and download. Provider usage may incur charges.</p>
+      </div>
+      <form onsubmit="generateMedia(event)" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <select id="media-type" class="bg-slate-950 border border-slate-700 rounded p-2 text-sm" onchange="toggleMediaOptions()">
+            <option value="image">Generate Image Creative</option>
+            <option value="video">Generate Video Clip</option>
+          </select>
+          <input id="media-title" required minlength="2" placeholder="Asset title" class="bg-slate-950 border border-slate-700 rounded p-2 text-sm" />
+        </div>
+        <textarea id="media-prompt" required minlength="10" rows="5" placeholder="Describe the visual, subject, brand style, composition, movement, scene, and any text that should appear..." class="w-full bg-slate-950 border border-slate-700 rounded p-3 text-sm"></textarea>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <select id="media-ratio" class="bg-slate-950 border border-slate-700 rounded p-2 text-xs"><option>9:16</option><option>1:1</option><option>4:5</option><option>16:9</option></select>
+          <select id="media-size" class="bg-slate-950 border border-slate-700 rounded p-2 text-xs"><option>1K</option><option>2K</option><option>4K</option></select>
+          <select id="media-duration" class="bg-slate-950 border border-slate-700 rounded p-2 text-xs"><option>6s</option><option>5s</option><option>8s</option></select>
+          <select id="media-resolution" class="bg-slate-950 border border-slate-700 rounded p-2 text-xs"><option>720p</option><option>360p</option><option>1080p</option></select>
+        </div>
+        <button class="w-full py-2.5 bg-emerald-600 rounded-lg text-sm font-semibold">Generate & Save Media</button>
+      </form>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h3 class="font-semibold">Saved Media (${assets.length})</h3>
+        ${assets.map(a => `
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-wrap justify-between gap-3 text-sm">
+            <div><strong>${esc(a.title)}</strong><div class="text-xs text-slate-400">${esc(a.media_type)} • ${esc(a.model)} • ${esc(a.status)}</div></div>
+            <a href="${esc(a.download_url)}" class="text-emerald-400 underline text-xs self-center">Download asset</a>
+          </div>`).join("") || `<div class="text-xs text-slate-400">No media generated in this workspace yet.</div>`}
+      </div>
+    </div>
+  `;
+}
