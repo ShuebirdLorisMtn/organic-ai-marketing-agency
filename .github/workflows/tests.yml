@@ -31,12 +31,14 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "pydantic>=2,<3" "pytest>=8" "pytest-cov>=5"
+          python -m pip install -r requirements.txt "pytest-cov>=5"
 
       - name: Install project
         run: python -m pip install -e . --no-deps
 
       - name: Run complete test suite
-        run: python -m pytest src/organic_ai_marketing_agency/tests -v
+        run: |
+          python -m pytest src/organic_ai_marketing_agency/tests -v
+          PYTHONPATH=. python -m pytest tests/test_agency.py -v
 
       
