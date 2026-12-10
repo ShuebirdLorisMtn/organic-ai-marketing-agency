@@ -319,7 +319,7 @@ async function runDueSchedules() { const res = await api("/api/schedules/run-due
 
 function navButtons() {
   const items = [["dashboard","Home"],["workspace","Business"],["media","Media Studio"],["agents","7 Agents"],["approvals",`Approvals (${state.overview?.counts?.pending_approvals ?? 0})`],["analytics","Analytics"],["finance","Finance"],["system","Auto & Team"]];
-  return items.map(([id, label]) => `<button onclick="state.view='${id}'; render();" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap ${state.view === id ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-300 hover:bg-slate-800"}">${label}</button>`).join("");
+  return items.map(([id, label]) => `<button onclick="navigate('${id}')" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap ${state.view === id ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-300 hover:bg-slate-800"}">${label}</button>`).join("");
 }
 
 function render() {
