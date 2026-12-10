@@ -1,7 +1,7 @@
 const state = {
   user: null, needsBootstrap: false, view: "dashboard",
   overview: null, businesses: [], selectedBusinessId: null, workspace: null,
-  agentsData: null, approvals: [], integrations: [], usersList: [], auditLogs: [],
+  agentsData: null, approvals: [], integrations: [], usersList: [], auditLogs: [], mediaAssets: [],
   toast: "", error: "",
 };
 
@@ -82,6 +82,10 @@ async function logout() {
 
 async function dismissNotif(id) { await api(`/api/notifications/${id}/read`, { method: "POST" }); await refreshAll(); render(); }
 async function openBusiness(id) { await loadWorkspace(id); state.view = "workspace"; render(); }
+
+async function openMediaStudio() { try { state.mediaAssets = await api('/api/businesses/' + state.selectedBusinessId + '/media'); state.view = 'media'; render(); } catch (err) { notify(err.message, true); } }
+function navigate(id) { if (id === 'media') { openMediaStudio(); return; } state.view = id; render(); }
+async function generateMedia(e) { e.preventDefault(); try { const kind = document.getElementById('media-type').value; await api('/api/businesses/' + state.selectedBusinessId + '/media/generate', { method: 'POST', body: JSON.stringify({ media_type: kind, title: document.getElementById('media-title').value, prompt: document.getElementById('media-prompt').value, aspect_ratio: document.getElementById('media-ratio').value, image_size: document.getElementById('media-size').value, duration: document.getElementById('media-duration').value, resolution: document.getElementById('media-resolution').value }) }); state.mediaAssets = await api('/api/businesses/' + state.selectedBusinessId + '/media'); state.view = 'media'; render(); notify('Generated ' + kind + ' saved to this workspace.'); } catch (err) { notify(err.message, true); } }
 
 async function createBusiness(e) {
   e.preventDefault();
@@ -314,8 +318,8 @@ async function toggleSchedule(id, enabled) { await api(`/api/schedules/${id}/tog
 async function runDueSchedules() { const res = await api("/api/schedules/run-due", { method: "POST" }); await refreshAll(); notify(`Executed ${res.executed_jobs} job(s).`); }
 
 function navButtons() {
-  const items = [["dashboard","Home"],["workspace","Business"],["agents","7 Agents"],["approvals",`Approvals (${state.overview?.counts?.pending_approvals ?? 0})`],["analytics","Analytics"],["finance","Finance"],["system","Auto & Team"]];
-  return items.map(([id, label]) => `<button onclick="state.view='${id}'; render();" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap ${state.view === id ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-300 hover:bg-slate-800"}">${label}</button>`).join("");
+  const items = [["dashboard","Home"],["workspace","Business"],["media","Media Studio"],["agents","7 Agents"],["approvals",`Approvals (${state.overview?.counts?.pending_approvals ?? 0})`],["analytics","Analytics"],["finance","Finance"],["system","Auto & Team"]];
+  return items.map(([id, label]) => `<button onclick="navigate('${id}')" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap ${state.view === id ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-300 hover:bg-slate-800"}">${label}</button>`).join("");
 }
 
 function render() {
@@ -324,6 +328,7 @@ function render() {
   let body = "";
   if (state.view === "dashboard") body = renderDashboard();
   else if (state.view === "workspace") body = renderWorkspace();
+  else if (state.view === "media") body = renderMediaStudio();
   else if (state.view === "agents") body = renderAgents();
   else if (state.view === "approvals") body = renderApprovals();
   else if (state.view === "analytics") body = renderAnalytics();
