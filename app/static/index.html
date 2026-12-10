@@ -8,15 +8,38 @@
   <style>
     html,body{min-height:100%;margin:0;background:#020617;color:#e2e8f0;font-family:Arial,sans-serif}
     #app{min-height:100vh;box-sizing:border-box;display:block;padding:0}
-    .startup-card{max-width:680px;width:100%;padding:24px;border:1px solid #334155;border-radius:14px;background:#0f172a}
+    .startup-card{max-width:680px;width:calc(100% - 48px);margin:32px auto;padding:24px;border:1px solid #334155;border-radius:14px;background:#0f172a;box-sizing:border-box}
+    #boot-fallback{position:relative;z-index:5;max-width:440px;width:calc(100% - 40px);margin:8vh auto;padding:28px;background:#0f172a;border:1px solid #334155;border-radius:16px;box-sizing:border-box}
+    #boot-fallback h1{font-size:24px;font-weight:700;margin:0 0 8px;color:#34d399}
+    #boot-fallback p{font-size:14px;color:#94a3b8;margin:0 0 18px}
+    #boot-fallback label{display:block;font-size:13px;color:#cbd5e1;margin:12px 0 5px}
+    #boot-fallback input{display:block;width:100%;box-sizing:border-box;padding:12px;background:#020617;border:1px solid #475569;border-radius:8px;color:white}
+    #boot-fallback button{width:100%;margin-top:18px;padding:12px;background:#059669;color:white;border:0;border-radius:8px;font-weight:700}
+    #boot-fallback-status{margin-top:12px!important;color:#fca5a5!important;overflow-wrap:anywhere}
   </style>
 </head>
 <body>
-  <div id="app"><div class="startup-card"><h1>Organic AI Marketing Agency</h1><p>Starting application…</p><p>If this message remains, the application scripts did not finish starting.</p></div></div>
+  <div id="boot-fallback">
+    <h1>Organic AI Marketing Agency</h1>
+    <p>Sign in to open your agency workspace.</p>
+    <form id="fallback-login">
+      <label for="fallback-user">Username</label>
+      <input id="fallback-user" name="username" autocomplete="username" required />
+      <label for="fallback-pass">Password</label>
+      <input id="fallback-pass" name="password" type="password" autocomplete="current-password" required />
+      <button id="fallback-submit" type="submit">Sign In</button>
+    </form>
+    <p id="boot-fallback-status" role="status"></p>
+  </div>
+  <div id="app"><div class="startup-card"><h1>Starting application…</h1><p>The sign-in fallback above remains available while the workspace loads.</p></div></div>
   <script>
     (function () {
       var completed = false;
-      window.__appStartupComplete = function () { completed = true; };
+      window.__appStartupComplete = function () {
+        completed = true;
+        var fallback = document.getElementById("boot-fallback");
+        if (fallback) fallback.style.display = "none";
+      };
       function showDiagnostic(title, detail) {
         var root = document.getElementById("app");
         if (!root) return;
@@ -31,12 +54,42 @@
       window.addEventListener("unhandledrejection", function (event) {
         showDiagnostic("Application startup failed", event.reason && (event.reason.stack || event.reason.message) || event.reason);
       });
+      document.getElementById("fallback-login").addEventListener("submit", async function (event) {
+        event.preventDefault();
+        var status = document.getElementById("boot-fallback-status");
+        var button = document.getElementById("fallback-submit");
+        button.disabled = true;
+        button.textContent = "Signing in…";
+        status.textContent = "";
+        try {
+          var response = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: {"Content-Type":"application/json"},
+            credentials: "same-origin",
+            body: JSON.stringify({
+              username: document.getElementById("fallback-user").value,
+              password: document.getElementById("fallback-pass").value
+            })
+          });
+          var data = {};
+          try { data = await response.json(); } catch (_) {}
+          if (!response.ok) throw new Error(data.detail || "Sign-in failed (" + response.status + ")");
+          status.style.color = "#86efac";
+          status.textContent = "Signed in. Opening your workspace…";
+          location.reload();
+        } catch (error) {
+          status.textContent = error.message || String(error);
+        } finally {
+          button.disabled = false;
+          button.textContent = "Sign In";
+        }
+      });
       window.setTimeout(function () {
-        if (!completed) showDiagnostic("Application scripts did not finish", "The page loaded, but app.js did not complete its initial render. Check that /static/views.js and /static/app.js are being served by this deployment.");
+        if (!completed) showDiagnostic("Application scripts did not finish", "The sign-in fallback remains usable. The workspace scripts did not complete startup.");
       }, 8000);
     })();
   </script>
-  <script src="/static/views.js?v=frontend-fix-20261210"></script>
-  <script src="/static/app.js?v=frontend-fix-20261210"></script>
+  <script src="/static/views.js?v=frontend-fix-20261210b"></script>
+  <script src="/static/app.js?v=frontend-fix-20261210b"></script>
 </body>
 </html>
