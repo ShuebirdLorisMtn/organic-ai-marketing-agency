@@ -9,7 +9,7 @@ from app.db import get_db, now_utc
 from app.finance import FinancialInputs, calculate_unit_and_campaign_economics
 from app.integrations import list_integrations
 from app.models import (
-    AgentTask, AnalyticsRecord, ApprovalRequest, AuditLog, Business,
+    AgentTask, AnalyticsRecord, ApprovalRequest, AuditLog, Business, Campaign,
     ContentItem, FinancialReport, MediaAsset, MemoryEntry, Notification, ScheduledJob, User,
 )
 from app.orchestrator import create_and_run_task, decide_approval, resubmit_content_for_approval, retry_failed_task
