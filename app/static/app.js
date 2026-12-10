@@ -34,6 +34,7 @@ async function boot() {
     }
   } catch (e) { state.error = e.message; }
   render();
+  window.__appStartupComplete?.();
 }
 
 async function refreshAll() {
