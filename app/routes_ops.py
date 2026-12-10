@@ -10,10 +10,11 @@ from app.finance import FinancialInputs, calculate_unit_and_campaign_economics
 from app.integrations import list_integrations
 from app.models import (
     AgentTask, AnalyticsRecord, ApprovalRequest, AuditLog, Business,
-    ContentItem, FinancialReport, MemoryEntry, Notification, ScheduledJob, User,
+    ContentItem, FinancialReport, MediaAsset, MemoryEntry, Notification, ScheduledJob, User,
 )
 from app.orchestrator import create_and_run_task, decide_approval, resubmit_content_for_approval, retry_failed_task
 from app.scheduler import run_due_schedules
+from app.media_studio import MediaProviderError, generate_image, generate_video
 from app.security import get_accessible_business_ids, get_current_user, require_business_access, require_role
 
 router = APIRouter(prefix="/api")
@@ -267,3 +268,76 @@ def audit_logs(user: User = Depends(get_current_user), db: Session = Depends(get
     require_role(user, "owner")
     logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(100).all()
     return [{"id": l.id, "username": l.username, "business_id": l.business_id, "action": l.action, "detail": l.detail, "created_at": l.created_at.isoformat()} for l in logs]
+
+
+class MediaGenerateIn(BaseModel):
+    media_type: str = Field(pattern="^(image|video)$")
+    title: str = Field(min_length=2, max_length=200)
+    prompt: str = Field(min_length=10, max_length=12000)
+    campaign_id: Optional[int] = None
+    aspect_ratio: str = Field(default="9:16", pattern="^(1:1|4:5|9:16|16:9)$")
+    image_size: str = Field(default="1K", pattern="^(1K|2K|4K)$")
+    duration: str = Field(default="6s", pattern="^(5s|6s|8s)$")
+    resolution: str = Field(default="720p", pattern="^(360p|720p|1080p)$")
+
+
+@router.get("/businesses/{business_id}/media")
+def list_media_assets(business_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_business_access(db, user, business_id, "viewer")
+    assets = db.query(MediaAsset).filter(MediaAsset.business_id == business_id).order_by(MediaAsset.created_at.desc()).limit(100).all()
+    return [{
+        "id": a.id, "campaign_id": a.campaign_id, "media_type": a.media_type,
+        "title": a.title, "prompt": a.prompt, "provider": a.provider, "model": a.model,
+        "mime_type": a.mime_type, "status": a.status, "created_at": a.created_at.isoformat(),
+        "download_url": f"/api/media/{a.id}/download",
+    } for a in assets]
+
+
+@router.post("/businesses/{business_id}/media/generate", status_code=201)
+def generate_media_asset(business_id: int, body: MediaGenerateIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_business_access(db, user, business_id, "manager")
+    if body.campaign_id is not None:
+        campaign = db.query(Campaign).filter(Campaign.id == body.campaign_id, Campaign.business_id == business_id).first()
+        if not campaign:
+            raise HTTPException(status_code=404, detail="Campaign not found in this business workspace.")
+    try:
+        if body.media_type == "image":
+            generated = generate_image(body.prompt, body.aspect_ratio, body.image_size)
+        else:
+            generated = generate_video(body.prompt, body.aspect_ratio, body.duration, body.resolution)
+    except MediaProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    asset = MediaAsset(
+        business_id=business_id, campaign_id=body.campaign_id, media_type=body.media_type,
+        title=body.title, prompt=body.prompt, provider=generated["provider"], model=generated["model"],
+        mime_type=generated.get("mime_type", ""), media_data=generated.get("data", ""),
+        media_uri=generated.get("uri", ""), status="generated_pending_review",
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return {
+        "id": asset.id, "media_type": asset.media_type, "title": asset.title,
+        "provider": asset.provider, "model": asset.model, "mime_type": asset.mime_type,
+        "status": asset.status, "download_url": f"/api/media/{asset.id}/download",
+    }
+
+
+@router.get("/media/{asset_id}/download")
+def download_media_asset(asset_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from fastapi.responses import Response
+    asset = db.query(MediaAsset).filter(MediaAsset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media asset not found.")
+    require_business_access(db, user, asset.business_id, "viewer")
+    if asset.media_data:
+        import base64
+        try:
+            data = base64.b64decode(asset.media_data, validate=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=502, detail="Stored media data is invalid.") from exc
+        suffix = "mp4" if asset.media_type == "video" else "png"
+        return Response(content=data, media_type=asset.mime_type or ("video/mp4" if suffix == "mp4" else "image/png"), headers={"Content-Disposition": f'attachment; filename="agency-media-{asset.id}.{suffix}"'})
+    if asset.media_uri:
+        return {"status": "provider_uri", "url": asset.media_uri}
+    raise HTTPException(status_code=404, detail="No downloadable media is stored for this asset.")
