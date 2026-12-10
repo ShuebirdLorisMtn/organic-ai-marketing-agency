@@ -64,15 +64,15 @@ def create_app(database_url: Optional[str] = None, enable_scheduler: bool = True
 
     @app.get("/", response_class=HTMLResponse)
     def serve_dashboard():
-        return HTMLResponse(content=(static_dir / "index.html").read_text(encoding="utf-8"))
+        return HTMLResponse(content=(static_dir / "index.html").read_text(encoding="utf-8"), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
 
     @app.get("/static/app.js")
     def serve_app_js():
-        return Response(content=(static_dir / "app.js").read_text(encoding="utf-8"), media_type="application/javascript")
+        return Response(content=(static_dir / "app.js").read_text(encoding="utf-8"), media_type="application/javascript", headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
 
     @app.get("/static/views.js")
     def serve_views_js():
-        return Response(content=(static_dir / "views.js").read_text(encoding="utf-8"), media_type="application/javascript")
+        return Response(content=(static_dir / "views.js").read_text(encoding="utf-8"), media_type="application/javascript", headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
 
     @app.get("/api/health")
     def health():
