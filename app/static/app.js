@@ -352,4 +352,21 @@ function render() {
     </main>`;
 }
 
-boot();
+
+function showFatalStartupError(error) {
+  const root = document.getElementById("app");
+  const message = error && (error.stack || error.message) ? (error.stack || error.message) : String(error || "Unknown startup error");
+  if (root) {
+    root.innerHTML = `
+      <div style="max-width:760px;margin:48px auto;padding:24px;background:#0f172a;color:#e2e8f0;border:1px solid #7f1d1d;border-radius:14px;font-family:Arial,sans-serif">
+        <h1 style="font-size:22px;font-weight:700;color:#fca5a5;margin:0 0 12px">The app could not start</h1>
+        <p style="margin:0 0 14px;color:#cbd5e1">The page loaded, but a frontend error stopped the sign-in screen from appearing. This diagnostic will help identify the exact cause.</p>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#020617;padding:14px;border-radius:8px;font-size:12px;color:#fecaca">${String(message).slice(0,5000).replace(/[&<>]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;" }[c]))}</pre>
+        <button onclick="location.reload()" style="margin-top:16px;padding:10px 16px;background:#047857;color:white;border:0;border-radius:8px;font-weight:600">Reload app</button>
+      </div>`;
+  }
+  console.error("Organic AI Marketing Agency startup failure:", error);
+}
+window.addEventListener("error", event => showFatalStartupError(event.error || event.message || "Browser script error"));
+window.addEventListener("unhandledrejection", event => showFatalStartupError(event.reason || "Unhandled asynchronous error"));
+boot().catch(showFatalStartupError);
