@@ -5,20 +5,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Organic AI Marketing Agency</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html,body{min-height:100%;margin:0;background:#020617;color:#e2e8f0;font-family:Arial,sans-serif}
+    #app{min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px}
+    .startup-card{max-width:680px;width:100%;padding:24px;border:1px solid #334155;border-radius:14px;background:#0f172a}
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
-  <div id="app" class="min-h-screen flex flex-col items-center justify-center p-6">
-    <p class="text-slate-300">Loading Organic AI Marketing Agency…</p>
-  </div>
+<body>
+  <div id="app"><div class="startup-card"><h1>Organic AI Marketing Agency</h1><p>Starting application…</p><p>If this message remains, the application scripts did not finish starting.</p></div></div>
   <script>
-    window.addEventListener("error", function (event) {
-      const root = document.getElementById("app");
-      if (root) {
-        root.innerHTML = '<div class="max-w-xl rounded-xl border border-rose-700 bg-slate-900 p-5"><h1 class="text-lg font-semibold text-rose-300">The app could not finish loading.</h1><p class="mt-2 text-sm text-slate-300">A browser script failed to load. Refresh this page once. If the problem continues, share this message with support.</p></div>';
+    (function () {
+      var completed = false;
+      window.__appStartupComplete = function () { completed = true; };
+      function showDiagnostic(title, detail) {
+        var root = document.getElementById("app");
+        if (!root) return;
+        root.innerHTML = '<div class="startup-card"><h1 style="color:#fca5a5;font-size:22px;margin-top:0">' +
+          title + '</h1><p>The website shell loaded, but the application did not start correctly.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#020617;padding:14px;border-radius:8px;color:#fecaca">' +
+          String(detail || "No additional browser error was reported").replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];}) +
+          '</pre><button onclick="location.reload()" style="padding:10px 16px;background:#047857;color:white;border:0;border-radius:8px">Reload</button></div>';
       }
-    });
+      window.addEventListener("error", function (event) {
+        showDiagnostic("A browser script failed", event.message || event.error || "Script load or execution error");
+      });
+      window.addEventListener("unhandledrejection", function (event) {
+        showDiagnostic("Application startup failed", event.reason && (event.reason.stack || event.reason.message) || event.reason);
+      });
+      window.setTimeout(function () {
+        if (!completed) showDiagnostic("Application scripts did not finish", "The page loaded, but app.js did not complete its initial render. Check that /static/views.js and /static/app.js are being served by this deployment.");
+      }, 8000);
+    })();
   </script>
-  <script src="/static/views.js?v=1576db4"></script>
-  <script src="/static/app.js?v=1576db4"></script>
+  <script src="/static/views.js?v=122e1c2"></script>
+  <script src="/static/app.js?v=122e1c2"></script>
 </body>
 </html>
