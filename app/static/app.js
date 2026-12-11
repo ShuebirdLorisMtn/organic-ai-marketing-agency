@@ -40,21 +40,70 @@ async function boot() {
 }
 
 async function refreshAll() {
-  const [overview, businesses, agents, approvals, integrations] = await Promise.all([
-    api("/api/overview"), api("/api/businesses"), api("/api/agents"), api("/api/approvals"), api("/api/integrations"),
-  ]);
-  state.overview = overview; state.businesses = businesses;
-  state.agentsData = agents; state.approvals = approvals; state.integrations = integrations;
-  if (!state.selectedBusinessId && businesses.length) state.selectedBusinessId = businesses[0].id;
-  if (state.selectedBusinessId) await loadWorkspace(state.selectedBusinessId);
+  const endpoints = [
+    { key: "overview",     path: "/api/overview" },
+    { key: "businesses",   path: "/api/businesses" },
+    { key: "agents",       path: "/api/agents" },
+    { key: "approvals",    path: "/api/approvals" },
+    { key: "integrations", path: "/api/integrations" },
+  ];
+
+  const results = await Promise.allSettled(
+    endpoints.map(e => api(e.path))
+  );
+
+  const failures = [];
+  results.forEach((result, i) => {
+    const key = endpoints[i].key;
+    if (result.status === "fulfilled") {
+      if (key === "overview")     state.overview = result.value;
+      if (key === "businesses")   state.businesses = result.value;
+      if (key === "agents")       state.agentsData = result.value;
+      if (key === "approvals")    state.approvals = result.value;
+      if (key === "integrations") state.integrations = result.value;
+    } else {
+      failures.push(`${key}: ${result.reason?.message || "failed"}`);
+      // keep previous value or set safe defaults
+      if (key === "overview")     state.overview = state.overview || { counts: {}, recommendations: [], notifications: [], recent_tasks: [], providers: {} };
+      if (key === "businesses")   state.businesses = state.businesses || [];
+      if (key === "agents")       state.agentsData = state.agentsData || { agents: [], recent_tasks: [] };
+      if (key === "approvals")    state.approvals = state.approvals || [];
+      if (key === "integrations") state.integrations = state.integrations || [];
+    }
+  });
+
+  if (failures.length) {
+    console.warn("refreshAll partial failure:", failures);
+    notify("Some dashboard data failed to load: " + failures.join("; "), true);
+  }
+
+  // only try to load a workspace if we actually have businesses
+  if (!state.selectedBusinessId && state.businesses.length) {
+    state.selectedBusinessId = state.businesses[0].id;
+  }
+  if (state.selectedBusinessId) {
+    try {
+      await loadWorkspace(state.selectedBusinessId);
+    } catch (err) {
+      console.warn("loadWorkspace failed:", err);
+      notify("Could not load workspace: " + (err.message || err), true);
+    }
+  }
+
+  // owner-only data – also non-blocking
   if (state.user && state.user.role === "owner") {
     try {
-      const [logs, users] = await Promise.all([api("/api/audit"), api("/api/users")]);
-      state.auditLogs = logs; state.usersList = users;
-    } catch {}
+      const [logs, users] = await Promise.all([
+        api("/api/audit"),
+        api("/api/users"),
+      ]);
+      state.auditLogs = logs;
+      state.usersList = users;
+    } catch (err) {
+      console.warn("owner data failed:", err);
+    }
   }
 }
-
 async function loadWorkspace(id) {
   state.selectedBusinessId = Number(id);
   state.workspace = await api(`/api/businesses/${state.selectedBusinessId}`);
